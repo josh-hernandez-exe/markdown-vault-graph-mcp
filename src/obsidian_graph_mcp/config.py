@@ -1,0 +1,274 @@
+"""Configuration loading and resolution.
+
+Layers (last-wins):
+
+1. Built-in defaults from ``resources/default_config.toml``.
+2. ``obsidian-graph-mcp.toml`` at the vault root (or path passed via ``--config``).
+3. Environment variables prefixed ``OBSIDIAN_GRAPH_``.
+4. CLI flags.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+import platformdirs
+
+try:
+    import tomllib  # type: ignore[attr-defined]
+except ModuleNotFoundError:  # pragma: no cover - py<3.11
+    import tomli as tomllib  # type: ignore[no-redef]
+
+
+APP_NAME = "obsidian-graph-mcp"
+ENV_PREFIX = "OBSIDIAN_GRAPH_"
+
+
+@dataclass
+class VaultSection:
+    root: Path = field(default_factory=lambda: Path("."))
+    obsidian_dir: str = ".obsidian"
+    extra_roots: list[Path] = field(default_factory=list)
+
+
+@dataclass
+class IndexSection:
+    db_path: Path | None = None
+
+
+@dataclass
+class ExcludeSection:
+    prefixes: list[str] = field(default_factory=list)
+    globs: list[str] = field(default_factory=list)
+    files: list[str] = field(default_factory=list)
+
+
+@dataclass
+class FeaturesSection:
+    parse_wikilinks: bool = True
+    parse_md_links: bool = True
+    parse_mermaid: bool = True
+    parse_latex: bool = True
+    cache_image_meta: bool = False
+
+
+@dataclass
+class LinksSection:
+    index_extern_file: bool = False
+    index_urls: bool = False
+
+
+@dataclass
+class NetworkSection:
+    allow_url_fetch: bool = False
+    allowed_url_hosts: list[str] = field(default_factory=list)
+    fetch_timeout_sec: float = 10.0
+    fetch_max_bytes: int = 2_000_000
+    fetch_user_agent: str = "obsidian-graph-mcp/0.1"
+
+
+@dataclass
+class Config:
+    vault: VaultSection = field(default_factory=VaultSection)
+    index: IndexSection = field(default_factory=IndexSection)
+    exclude: ExcludeSection = field(default_factory=ExcludeSection)
+    features: FeaturesSection = field(default_factory=FeaturesSection)
+    links: LinksSection = field(default_factory=LinksSection)
+    network: NetworkSection = field(default_factory=NetworkSection)
+    config_path: Path | None = None
+
+    @property
+    def allowed_roots(self) -> list[Path]:
+        return [self.vault.root, *self.vault.extra_roots]
+
+    @property
+    def resolved_db_path(self) -> Path:
+        if self.index.db_path:
+            return self.index.db_path
+        return Path(platformdirs.user_data_dir(APP_NAME)) / "index.sqlite3"
+
+
+# --------------------------------------------------------------------------- #
+# Loading                                                                     #
+# --------------------------------------------------------------------------- #
+
+
+def _load_default_toml() -> dict[str, Any]:
+    raw = resources.files("obsidian_graph_mcp.resources").joinpath(
+        "default_config.toml"
+    ).read_text(encoding="utf-8")
+    return tomllib.loads(raw)
+
+
+def _read_toml_file(path: Path) -> dict[str, Any]:
+    with path.open("rb") as fh:
+        return tomllib.load(fh)
+
+
+def _deep_merge(dst: dict[str, Any], src: dict[str, Any]) -> dict[str, Any]:
+    for k, v in src.items():
+        if k in dst and isinstance(dst[k], dict) and isinstance(v, dict):
+            _deep_merge(dst[k], v)
+        else:
+            dst[k] = v
+    return dst
+
+
+def _coerce_bool(val: str) -> bool:
+    return val.strip().lower() in {"1", "true", "yes", "on"}
+
+
+# Env var → (section, key, caster)
+_ENV_MAP: dict[str, tuple[str, str, Any]] = {
+    "VAULT_ROOT": ("vault", "root", str),
+    "OBSIDIAN_DIR": ("vault", "obsidian_dir", str),
+    "DB_PATH": ("index", "db_path", str),
+    "ALLOW_URL_FETCH": ("network", "allow_url_fetch", _coerce_bool),
+    "INDEX_URLS": ("links", "index_urls", _coerce_bool),
+    "INDEX_EXTERN_FILE": ("links", "index_extern_file", _coerce_bool),
+    "CACHE_IMAGE_META": ("features", "cache_image_meta", _coerce_bool),
+}
+
+
+def _apply_env(data: dict[str, Any]) -> None:
+    for env_name, (section, key, caster) in _ENV_MAP.items():
+        full = ENV_PREFIX + env_name
+        if full in os.environ:
+            data.setdefault(section, {})[key] = caster(os.environ[full])
+
+
+def _detect_vault_root(start: Path, obsidian_dir: str) -> Path | None:
+    cur = start.resolve()
+    for parent in [cur, *cur.parents]:
+        if (parent / obsidian_dir).is_dir():
+            return parent
+    return None
+
+
+def load_config(
+    *,
+    config_path: Path | None = None,
+    vault_root: Path | None = None,
+    db_path: Path | None = None,
+) -> Config:
+    """Load and merge configuration from all layers, then build a :class:`Config`."""
+    data = _load_default_toml()
+
+    # Locate the config file: explicit path, then vault_root/obsidian-graph-mcp.toml,
+    # then cwd/obsidian-graph-mcp.toml.
+    resolved_config_path: Path | None = None
+    if config_path is not None:
+        resolved_config_path = config_path
+    else:
+        candidates: list[Path] = []
+        if vault_root is not None:
+            candidates.append(vault_root / "obsidian-graph-mcp.toml")
+        candidates.append(Path.cwd() / "obsidian-graph-mcp.toml")
+        for c in candidates:
+            if c.is_file():
+                resolved_config_path = c
+                break
+
+    if resolved_config_path and resolved_config_path.is_file():
+        _deep_merge(data, _read_toml_file(resolved_config_path))
+
+    _apply_env(data)
+
+    # CLI overrides
+    if vault_root is not None:
+        data.setdefault("vault", {})["root"] = str(vault_root)
+    if db_path is not None:
+        data.setdefault("index", {})["db_path"] = str(db_path)
+
+    return _build_config(data, resolved_config_path)
+
+
+def _build_config(data: dict[str, Any], config_path: Path | None) -> Config:
+    v = data.get("vault", {})
+    base_dir = config_path.parent if config_path else Path.cwd()
+    raw_root = v.get("root", ".")
+    vault_root = Path(raw_root)
+    if not vault_root.is_absolute():
+        vault_root = (base_dir / vault_root).resolve()
+    else:
+        vault_root = vault_root.resolve()
+
+    obsidian_dir = v.get("obsidian_dir", ".obsidian")
+
+    # Auto-detect vault root if the configured path looks like cwd default and
+    # cwd itself isn't a vault.
+    if raw_root in {".", ""} and not (vault_root / obsidian_dir).is_dir():
+        detected = _detect_vault_root(Path.cwd(), obsidian_dir)
+        if detected is not None:
+            vault_root = detected
+
+    extra_roots = []
+    for r in v.get("extra_roots", []):
+        p = Path(r).expanduser()
+        if not p.is_absolute():
+            p = (base_dir / p).resolve()
+        else:
+            p = p.resolve()
+        extra_roots.append(p)
+
+    vault_section = VaultSection(
+        root=vault_root, obsidian_dir=obsidian_dir, extra_roots=extra_roots
+    )
+
+    ix = data.get("index", {})
+    db_raw = ix.get("db_path", "") or ""
+    db_path: Path | None = None
+    if db_raw:
+        # support ${vault} placeholder
+        db_raw_expanded = db_raw.replace("${vault}", str(vault_root))
+        dbp = Path(db_raw_expanded).expanduser()
+        if not dbp.is_absolute():
+            dbp = (base_dir / dbp).resolve()
+        db_path = dbp
+    index_section = IndexSection(db_path=db_path)
+
+    ex = data.get("exclude", {})
+    exclude_section = ExcludeSection(
+        prefixes=list(ex.get("prefixes", [])),
+        globs=list(ex.get("globs", [])),
+        files=list(ex.get("files", [])),
+    )
+
+    fe = data.get("features", {})
+    features_section = FeaturesSection(
+        parse_wikilinks=bool(fe.get("parse_wikilinks", True)),
+        parse_md_links=bool(fe.get("parse_md_links", True)),
+        parse_mermaid=bool(fe.get("parse_mermaid", True)),
+        parse_latex=bool(fe.get("parse_latex", True)),
+        cache_image_meta=bool(fe.get("cache_image_meta", False)),
+    )
+
+    lk = data.get("links", {})
+    links_section = LinksSection(
+        index_extern_file=bool(lk.get("index_extern_file", False)),
+        index_urls=bool(lk.get("index_urls", False)),
+    )
+
+    nw = data.get("network", {})
+    network_section = NetworkSection(
+        allow_url_fetch=bool(nw.get("allow_url_fetch", False)),
+        allowed_url_hosts=list(nw.get("allowed_url_hosts", [])),
+        fetch_timeout_sec=float(nw.get("fetch_timeout_sec", 10)),
+        fetch_max_bytes=int(nw.get("fetch_max_bytes", 2_000_000)),
+        fetch_user_agent=str(
+            nw.get("fetch_user_agent", "obsidian-graph-mcp/0.1")
+        ),
+    )
+
+    return Config(
+        vault=vault_section,
+        index=index_section,
+        exclude=exclude_section,
+        features=features_section,
+        links=links_section,
+        network=network_section,
+        config_path=config_path,
+    )

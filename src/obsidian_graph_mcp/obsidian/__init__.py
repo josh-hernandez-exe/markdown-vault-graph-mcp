@@ -1,0 +1,1 @@
+"""Obsidian profile (`.obsidian/`) integration."""

@@ -1,0 +1,33 @@
+[vault]
+root = "."
+obsidian_dir = ".obsidian"
+extra_roots = []
+
+[index]
+db_path = ""
+
+[exclude]
+prefixes = [
+    ".trash/", ".git/", ".github/", ".vscode/",
+    "node_modules/", ".venv/", "venv/", "__pycache__/",
+]
+globs = ["*.excalidraw.md"]
+files = [".env", ".env.example"]
+
+[features]
+parse_wikilinks = true
+parse_md_links = true
+parse_mermaid = true
+parse_latex = true
+cache_image_meta = false
+
+[links]
+index_extern_file = false
+index_urls = false
+
+[network]
+allow_url_fetch = false
+allowed_url_hosts = []
+fetch_timeout_sec = 10
+fetch_max_bytes = 2_000_000
+fetch_user_agent = "obsidian-graph-mcp/0.1 (+https://github.com/josh-hernandez-exe/obsidian-graph-mcp)"
