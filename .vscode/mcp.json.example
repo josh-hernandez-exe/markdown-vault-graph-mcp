@@ -1,0 +1,10 @@
+// Copy to .vscode/mcp.json to register the server with VS Code's MCP client.
+{
+  "servers": {
+    "obsidian-graph": {
+      "type": "stdio",
+      "command": "obsidian-graph-mcp",
+      "args": ["--vault", "${workspaceFolder}", "serve"]
+    }
+  }
+}
