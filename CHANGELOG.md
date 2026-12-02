@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added Python 3.14 to the required CI matrix without raising the 3.11 floor;
+  added isolated wheel tests, dependency-bounds checks and non-blocking
+  3.15/latest-stable canaries. `doctor --json` checks SQLite's version and JSON support.
 - Initial scaffold: indexer, SQLite + FTS5 schema, MCP stdio server, watcher.
 - Parsers for wikilinks, Markdown links, Mermaid blocks, LaTeX equations, images.
 - Obsidian profile (`.obsidian/`) auto-discovery.
