@@ -181,3 +181,32 @@ def test_disabling_extractors_removes_cached_results(sample_vault, tmp_path):
         config.write_text("[features]\nparse_mermaid=false\nparse_latex=false\ncache_image_meta=false")
         Indexer(load_config(vault_root=sample_vault), db).full_rebuild()
         assert all(db.stats()[field] == 0 for field in fields)
+
+
+def test_sections_indexed_from_crlf_bom_notes_and_searchable_from_cli(tmp_path, capsys):
+    from markdown_vault_graph_mcp.cli import main
+
+    root = tmp_path / "notes"
+    root.mkdir()
+    (root / "Beds.md").write_bytes(
+        "\ufeff---\r\ntags: [garden]\r\n---\r\n# Beds\r\nIntro\r\n\r\n## Water\r\nAt dawn.\r\n".encode()
+    )
+    args = ["--vault", str(root), "--db", str(tmp_path / "ix.sqlite3")]
+    assert main([*args, "reindex"]) == 0
+    capsys.readouterr()
+    assert main([*args, "search", "--sections", "dawn", "--tag", "garden"]) == 0
+    (hit,) = json.loads(capsys.readouterr().out)
+    assert (hit["heading_path"], hit["line_start"], hit["line_end"], hit["text"]) == (
+        ["Beds", "Water"], 7, 8, "## Water\nAt dawn."
+    )
+
+
+def test_serving_options_keep_a_warm_index(tmp_path):
+    root = tmp_path / "notes"
+    root.mkdir()
+    (root / "Beds.md").write_text("# Beds")
+    with VaultDB(tmp_path / "ix.sqlite3") as db:
+        cfg = load_config(vault_root=root)
+        assert Indexer(cfg, db).full_rebuild().upserted == 1
+        cfg.server.tools = ["search_sections"]
+        assert Indexer(cfg, db).full_rebuild().skipped == 1

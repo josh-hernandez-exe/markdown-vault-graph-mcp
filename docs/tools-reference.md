@@ -3,7 +3,14 @@
 The v2 SDK publishes input/output schemas via `tools/list`. Local tools declare
 `readOnlyHint: true` and `openWorldHint: false`; the two opt-in URL tools
 declare `openWorldHint: true`. Arrays are in `structuredContent.result` and
-object results in `structuredContent` directly.
+object results in `structuredContent` directly. Every result, including an
+error, has exactly one text block: compact JSON equal to `structuredContent`,
+for clients that read text instead of structured content.
+
+The server's `instructions` steer agents to `search_sections` for cited
+passages and treat note text as untrusted data. `[server] tools` or
+`OBSIDIAN_GRAPH_TOOLS` can limit which tools are listed; see
+[configuration](configuration.md#tool-allow-list).
 
 The [wire schema snapshot](tool-schemas.json) includes the complete input and
 output schema for every tool. Regenerate it with `obsidian-graph-mcp tools`;
@@ -13,6 +20,8 @@ the stdio contract test compares it with actual `tools/list` responses.
 | --------------------- | ---------------------------------------------------- | ------------------------------------------------------------- |
 | `vault_stats`         | —                                                    | Counts, schema version, feature flags, vault root.            |
 | `search_notes`        | `query, limit=20, offset=0, mode="simple", path_prefix="", tag=None` | Path/title/snippet/score/engine; ties ordered by path. Simple quotes each term; use `fts` for operators. No FTS5: substring scan, null score. |
+| `search_sections`     | `query, limit=5 (1..50), offset=0, mode, path_prefix, tag, max_chars=4000 (0..20000)` | Ranked heading sections with `citation` (`path#Lstart-Lend`), `heading_path`, `version` and passage `text`. Text fills `max_chars` in rank order; see below. |
+| `read_section`        | `note, line=None \| heading=None, expected_version=None, offset=0, max_chars=12000 (1..60000)` | One section read from disk, with `citation`, `version` and `next_offset`. Pass exactly one of `line` or `heading`. |
 | `get_backlinks`       | `note, limit=100, offset=0`                          | Inbound link rows, source path/line, `truncated` and `next_offset`. |
 | `get_outlinks`        | `note, limit=100, offset=0`                          | Outbound links, `is_dead`, `status`, candidates and continuation. |
 | `find_by_tag`         | `tag, include_children=true, limit, offset`          | Exact tag or nested children. ASCII case-insensitive. |
@@ -40,6 +49,47 @@ the stdio contract test compares it with actual `tools/list` responses.
 | `fetch_url_metadata`  | `url: str`                                           | **Opt-in.** Title/meta/og from a remote URL.                  |
 | `fetch_url_text`      | `url: str, selector?: str`                           | **Opt-in.** Cleaned text from a remote URL.                   |
 
+## Sections and citations
+
+A section runs from one top-level ATX or setext heading to the next, at any
+level; text before the first heading is a section with `heading: null`.
+Headings inside code, comments, block quotes or lists do not split sections.
+`heading_path` lists the enclosing headings, e.g. `["Garden", "Soil"]`. Line
+numbers are 1-based, inclusive, count frontmatter lines, and exclude leading
+and trailing blank lines. Search ranks the section body and a context field
+(note title plus heading path), so a query can match a heading and its body.
+See the [parser notes](parsers.md#sections-parserssectionspy).
+
+`search_sections` budget and continuation:
+
+- `max_chars` bounds passage text only, in characters; per-hit metadata is
+  extra. Passages are filled in rank order: earlier hits may consume the budget
+  and later hits then carry `text: ""`. `max_chars=0` returns citations only.
+- When a hit has `text_complete: false`, its `snippet` shows the match. Continue
+  with `read_section(note=path, line=line_start, expected_version=version,
+  offset=len(text))`.
+- `next_offset` pages through hits (`null` on the last page). `passage_chars`
+  reports the text returned.
+
+Passage text comes from the index; `read_section` re-reads the file from disk.
+`version` is a hash of the section text. If the file changed since the search,
+`read_section` with `expected_version` returns `stale_citation` with the
+current version and lines instead of silently returning different text.
+
+`read_section` selects by `line` (the section containing that line) or by
+`heading`, matched case-insensitively against the end of `heading_path`; use
+`Parent#Child` to disambiguate. Headings that contain `#` cannot be selected by
+name; use `line`. Domain errors:
+
+| Error | Meaning |
+|---|---|
+| `invalid_arguments` | Neither or both of `line` and `heading`. |
+| `ambiguous_heading` | Several sections match; `candidates` lists heading paths and start lines. |
+| `not_found` | Note or section not found; `sections` outlines up to 50 sections. |
+| `stale_citation` | `expected_version` no longer matches the section on disk. |
+| `too_large` | The file now exceeds `index.max_file_bytes`. |
+| `forbidden` | The resolved file is outside the allowed roots (for example a symlink). |
+
 ## Reference resolution
 
 For tools taking a `note` argument the lookup is:
@@ -63,6 +113,7 @@ content expose explicit truncation fields where documented.
 
 ## Path safety
 
-`read_note` re-validates that the resolved absolute path lies inside one of
-`[vault.root, *extra_roots]` _immediately before opening the file_. The link
-table is never trusted as authorisation.
+`read_note` and `read_section` re-validate that the resolved absolute path lies
+inside one of `[vault.root, *extra_roots]` _immediately before opening the
+file_. The link table is never trusted as authorisation. `read_section` only
+reads indexed, non-excluded notes and reads at most `index.max_file_bytes`.

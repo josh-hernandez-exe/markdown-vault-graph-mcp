@@ -1142,6 +1142,169 @@
     }
   },
   {
+    "name": "read_section",
+    "description": "Read one section of an indexed note from disk by a line inside it or by heading (use A#B for nesting). Pass a search hit's version as expected_version to reject stale citations.",
+    "inputSchema": {
+      "properties": {
+        "note": {
+          "title": "Note",
+          "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line"
+        },
+        "heading": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Heading"
+        },
+        "expected_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Version"
+        },
+        "offset": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "max_chars": {
+          "default": 12000,
+          "maximum": 60000,
+          "minimum": 1,
+          "title": "Max Chars",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "note"
+      ],
+      "title": "read_sectionArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Title"
+        },
+        "heading": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Heading"
+        },
+        "heading_path": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Heading Path",
+          "type": "array"
+        },
+        "line_start": {
+          "title": "Line Start",
+          "type": "integer"
+        },
+        "line_end": {
+          "title": "Line End",
+          "type": "integer"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "citation": {
+          "title": "Citation",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "offset": {
+          "title": "Offset",
+          "type": "integer"
+        },
+        "section_chars": {
+          "title": "Section Chars",
+          "type": "integer"
+        },
+        "next_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next Offset"
+        }
+      },
+      "required": [
+        "path",
+        "title",
+        "heading",
+        "heading_path",
+        "line_start",
+        "line_end",
+        "version",
+        "citation",
+        "text",
+        "offset",
+        "section_chars",
+        "next_offset"
+      ],
+      "title": "SectionText",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "resolve_note",
     "description": "Resolve a path, alias, title or stem before reading a note; ties list all candidates.",
     "inputSchema": {
@@ -1278,6 +1441,222 @@
         "result"
       ],
       "title": "search_notesOutput",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "search_sections",
+    "description": "Find ranked heading sections with line citations. Passage text fills max_chars in rank order; when text_complete is false, call read_section(note=path, line=line_start, expected_version=version, offset=len(text)).",
+    "inputSchema": {
+      "properties": {
+        "query": {
+          "title": "Query",
+          "type": "string"
+        },
+        "limit": {
+          "default": 5,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "mode": {
+          "default": "simple",
+          "enum": [
+            "simple",
+            "fts"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "path_prefix": {
+          "default": "",
+          "title": "Path Prefix",
+          "type": "string"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tag"
+        },
+        "max_chars": {
+          "default": 4000,
+          "maximum": 20000,
+          "minimum": 0,
+          "title": "Max Chars",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "search_sectionsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "SectionPassage": {
+          "properties": {
+            "path": {
+              "title": "Path",
+              "type": "string"
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Title"
+            },
+            "heading": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Heading"
+            },
+            "heading_path": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Heading Path",
+              "type": "array"
+            },
+            "line_start": {
+              "title": "Line Start",
+              "type": "integer"
+            },
+            "line_end": {
+              "title": "Line End",
+              "type": "integer"
+            },
+            "version": {
+              "title": "Version",
+              "type": "string"
+            },
+            "citation": {
+              "title": "Citation",
+              "type": "string"
+            },
+            "score": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Score"
+            },
+            "snippet": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snippet"
+            },
+            "text": {
+              "title": "Text",
+              "type": "string"
+            },
+            "text_complete": {
+              "title": "Text Complete",
+              "type": "boolean"
+            },
+            "section_chars": {
+              "title": "Section Chars",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path",
+            "title",
+            "heading",
+            "heading_path",
+            "line_start",
+            "line_end",
+            "version",
+            "citation",
+            "score",
+            "snippet",
+            "text",
+            "text_complete",
+            "section_chars"
+          ],
+          "title": "SectionPassage",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "hits": {
+          "items": {
+            "$ref": "#/$defs/SectionPassage"
+          },
+          "title": "Hits",
+          "type": "array"
+        },
+        "engine": {
+          "title": "Engine",
+          "type": "string"
+        },
+        "passage_chars": {
+          "title": "Passage Chars",
+          "type": "integer"
+        },
+        "max_chars": {
+          "title": "Max Chars",
+          "type": "integer"
+        },
+        "next_offset": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next Offset"
+        }
+      },
+      "required": [
+        "hits",
+        "engine",
+        "passage_chars",
+        "max_chars",
+        "next_offset"
+      ],
+      "title": "SectionSearch",
       "type": "object"
     },
     "annotations": {

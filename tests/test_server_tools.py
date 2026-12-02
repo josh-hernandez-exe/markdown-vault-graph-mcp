@@ -2,6 +2,7 @@
 
 import json
 
+import pytest
 from mcp import Client
 
 from markdown_vault_graph_mcp.config import Config, IndexSection, VaultSection, load_config
@@ -109,3 +110,125 @@ async def test_plain_markdown_retrieval(tmp_path):
             )
     finally:
         db.close()
+
+
+GARDEN = (
+    "---\ntags: [garden]\n---\n# Garden\nRaised beds by the fence.\n\n## Soil\n"
+    + "Loam with compost keeps roots healthy. " * 8
+    + "\n\n## Watering\nWater the basil at dawn.\n\n# Log\n## Soil\nAdded mulch.\n"
+)
+
+
+async def _call(client, tool, **params):
+    result = await client.call_tool(tool, params)
+    payload = json.loads(result.content[0].text)
+    assert len(result.content) == 1 and payload == result.structured_content
+    return result.is_error, payload
+
+
+async def test_section_search_budget_citations_and_continuation(tmp_path):
+    root = tmp_path / "notes"
+    root.mkdir()
+    (root / "Garden.md").write_text(GARDEN)
+    (root / "Kitchen.md").write_text("# Basil pesto\nBlend basil with oil.")
+    server, db, _, _ = build_server(load_config(vault_root=root, db_path=tmp_path / "db"))
+    try:
+        async with Client(server) as client:
+            error, found = await _call(client, "search_sections", query="basil", max_chars=30)
+            assert not error and found["engine"] == "fts5" and found["passage_chars"] == 30
+            assert found["next_offset"] is None
+            first = found["hits"][0]
+            assert first["citation"] == f"{first['path']}#L{first['line_start']}-L{first['line_end']}"
+            assert {h["path"] for h in found["hits"]} == {"Garden.md", "Kitchen.md"}
+            assert sum(len(h["text"]) for h in found["hits"]) == 30
+            partial = next(h for h in found["hits"] if not h["text_complete"])
+            assert partial["snippet"] and "<mark>" in partial["snippet"]
+            error, rest = await _call(
+                client, "read_section", note=partial["path"], line=partial["line_start"],
+                expected_version=partial["version"], offset=len(partial["text"]),
+            )
+            error, whole = await _call(
+                client, "read_section", note=partial["path"], line=partial["line_end"]
+            )
+            assert not error and partial["text"] + rest["text"] == whole["text"]
+            assert rest["next_offset"] is None and whole["section_chars"] == len(whole["text"])
+
+            error, page = await _call(client, "search_sections", query="soil", limit=1)
+            assert not error and page["next_offset"] == 1 and page["hits"][0]["text_complete"]
+            assert page["hits"][0]["snippet"] is None
+
+            error, soil = await _call(client, "read_section", note="Garden", heading="garden#soil")
+            assert not error and soil["heading_path"] == ["Garden", "Soil"]
+            assert soil["line_start"] == 7 and soil["text"].startswith("## Soil\nLoam")
+            error, ambiguous = await _call(client, "read_section", note="Garden", heading="Soil")
+            assert error and ambiguous["error"] == "ambiguous_heading"
+            assert [c["line_start"] for c in ambiguous["candidates"]] == [7, 14]
+            error, missing = await _call(client, "read_section", note="Garden", heading="Roses")
+            assert error and missing["error"] == "not_found" and len(missing["sections"]) == 5
+            for args in ({}, {"line": 7, "heading": "Soil"}):
+                error, bad = await _call(client, "read_section", note="Garden", **args)
+                assert error and bad["error"] == "invalid_arguments"
+
+            error, log = await _call(client, "read_section", note="Garden", heading="Log#Soil")
+            (root / "Garden.md").write_text(GARDEN.replace("Added mulch.", "Added straw."))
+            error, stale = await _call(
+                client, "read_section", note="Garden", line=15, expected_version=log["version"]
+            )
+            assert error and stale["error"] == "stale_citation" and stale["line_start"] == 14
+    finally:
+        db.close()
+
+
+async def test_section_reads_keep_the_read_boundary(tmp_path):
+    root, other = tmp_path / "notes", tmp_path / "other"
+    (root / "templates").mkdir(parents=True)
+    other.mkdir()
+    (root / "obsidian-graph-mcp.toml").write_text("[index]\nmax_file_bytes = 200\n")
+    (root / "Plot.md").write_text("# Plot\nShort.")
+    (root / "Moved.md").write_text("# Moved\nShort.")
+    (root / "templates/Daily.md").write_text("# Daily\nTemplate.")
+    (other / "Secret.md").write_text("# Secret\nOther vault.")
+    server, db, _, _ = build_server(load_config(vault_root=root, db_path=tmp_path / "db"))
+    try:
+        async with Client(server) as client:
+            (root / "Plot.md").write_text("# Plot\n" + "x" * 300)
+            error, big = await _call(client, "read_section", note="Plot", line=1)
+            assert error and big == {"error": "too_large", "error_type": "too_large",
+                                     "max_file_bytes": 200}
+            error, hidden = await _call(client, "read_section", note="templates/Daily", line=1)
+            assert error and hidden["error"] == "not_found"
+            error, outside = await _call(client, "read_section", note=str(other / "Secret.md"),
+                                         line=1)
+            assert error and outside["error"] == "not_found"
+            error, denied = await _call(client, "read_note", path=str(other / "Secret.md"))
+            assert error and denied["error"] == "forbidden"
+            error, found = await _call(client, "search_sections", query="secret")
+            assert not error and found["hits"] == []
+            (root / "Moved.md").unlink()
+            try:
+                (root / "Moved.md").symlink_to(other / "Secret.md")
+            except OSError:
+                return
+            error, escaped = await _call(client, "read_section", note="Moved", line=1)
+            assert error and escaped["error"] == "forbidden"
+    finally:
+        db.close()
+
+
+async def test_tool_allow_list(tmp_path):
+    root = tmp_path / "notes"
+    root.mkdir()
+    cfg = load_config(vault_root=root, db_path=tmp_path / "db")
+    cfg.server.tools = ["search_sections", "read_section"]
+    server, db, _, _ = build_server(cfg)
+    try:
+        async with Client(server) as client:
+            assert {t.name for t in (await client.list_tools()).tools} == set(cfg.server.tools)
+    finally:
+        db.close()
+    cfg.server.tools = ["search_sections", "delete_everything"]
+    with pytest.raises(ValueError, match="delete_everything"):
+        build_server(cfg)
+    (root / "obsidian-graph-mcp.toml").write_text("[server]\ntools = []\n")
+    with pytest.raises(ValueError, match="non-empty"):
+        load_config(vault_root=root)

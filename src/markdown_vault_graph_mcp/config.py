@@ -76,6 +76,11 @@ class NetworkSection:
 
 
 @dataclass
+class ServerSection:
+    tools: list[str] = field(default_factory=lambda: ["*"])
+
+
+@dataclass
 class Config:
     vault: VaultSection = field(default_factory=VaultSection)
     index: IndexSection = field(default_factory=IndexSection)
@@ -88,6 +93,7 @@ class Config:
     dates: DatesSection = field(default_factory=DatesSection)
     folder_notes: list[str] = field(default_factory=list)
     id_prefix: bool = False
+    server: ServerSection = field(default_factory=ServerSection)
 
     @property
     def allowed_roots(self) -> list[Path]:
@@ -147,6 +153,7 @@ _ENV_MAP: dict[str, tuple[str, str, Any]] = {
     "INDEX_URLS": ("links", "index_urls", _coerce_bool),
     "INDEX_EXTERN_FILE": ("links", "index_extern_file", _coerce_bool),
     "CACHE_IMAGE_META": ("features", "cache_image_meta", _coerce_bool),
+    "TOOLS": ("server", "tools", lambda v: [t.strip() for t in v.split(",") if t.strip()]),
 }
 
 
@@ -286,6 +293,11 @@ def _build_config(data: dict[str, Any], config_path: Path | None) -> Config:
         fetch_user_agent=str(nw.get("fetch_user_agent", "obsidian-graph-mcp/0.1")),
     )
 
+    sv = data.get("server", {})
+    tools = sv.get("tools", ["*"])
+    if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools) or not tools:
+        raise ValueError('server.tools must be a non-empty list of tool names or ["*"]')
+
     return Config(
         vault=vault_section,
         index=index_section,
@@ -298,4 +310,5 @@ def _build_config(data: dict[str, Any], config_path: Path | None) -> Config:
         dates=DatesSection(**data.get("dates", {})),
         folder_notes=list(preset.get("folder_notes", [])),
         id_prefix=preset.get("id_prefix", False),
+        server=ServerSection(tools=list(tools)),
     )

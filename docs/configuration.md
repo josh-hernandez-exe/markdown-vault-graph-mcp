@@ -12,6 +12,9 @@ Four layers, last wins:
 ```toml
 profile = "auto"           # auto | plain | obsidian | docs | zettelkasten
 
+[server]
+tools = ["*"]             # or a list of tool names; see "Tool allow-list"
+
 [vault]
 root = "."
 obsidian_dir = ".obsidian"
@@ -62,6 +65,7 @@ fetch_user_agent   = "obsidian-graph-mcp/0.1"
 | `OBSIDIAN_GRAPH_INDEX_EXTERN_FILE` | Enable external-file indexing.           |
 | `OBSIDIAN_GRAPH_CACHE_IMAGE_META`  | Enable image metadata cache.             |
 | `OBSIDIAN_GRAPH_ALLOW_URL_FETCH`   | Enable the optional `fetch_url_*` tools. |
+| `OBSIDIAN_GRAPH_TOOLS`             | Comma-separated tool allow-list; replaces `[server] tools`. |
 | `OBSIDIAN_GRAPH_LOG_LEVEL`         | `DEBUG`/`INFO`/`WARNING`/`ERROR`.        |
 
 ## Roots and profiles
@@ -90,3 +94,18 @@ on the next reconciliation.
 If the notes root contains the user cache itself, the default index path is
 refused rather than writing into the vault. Set `--db` to a separate local
 directory in that case.
+
+## Tool allow-list
+
+`[server] tools` (or `OBSIDIAN_GRAPH_TOOLS`) limits which tools appear in
+`tools/list`; tools not listed are not registered and cannot be called.
+`["*"]` keeps every tool. An unknown name stops startup with an error instead of
+silently exposing fewer tools. A smaller list sends fewer tool definitions to
+the client's model on each request. For a retrieval-focused profile:
+
+```toml
+[server]
+tools = ["search_sections", "read_section", "resolve_note", "get_backlinks", "get_outlinks"]
+```
+
+Changing the allow-list does not invalidate the index; other setting changes do.

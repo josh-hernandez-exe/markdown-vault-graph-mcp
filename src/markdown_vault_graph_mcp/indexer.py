@@ -288,9 +288,11 @@ class Indexer:
         result = IndexResult()
         files = self._iter_markdown_files()
         seen: set[str] = set()
+        # Serving options (the tool allow-list) do not change what is indexed.
+        settings = {k: v for k, v in asdict(self.cfg).items() if k != "server"}
         signature = hashlib.sha256(
             json.dumps(
-                [asdict(self.cfg), asdict(self.profile), self.db.fts5], sort_keys=True, default=str
+                [settings, asdict(self.profile), self.db.fts5], sort_keys=True, default=str
             ).encode()
         ).hexdigest()
         previous = {

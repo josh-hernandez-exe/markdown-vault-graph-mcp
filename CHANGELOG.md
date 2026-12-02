@@ -25,9 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rebuilds the index automatically. Full-text rows are now keyed by note and
   section id, so re-indexing a note no longer scans the whole full-text table;
   a synthetic 10,000-note cold index took about half as long.
+- Every tool result, including errors, now has one compact JSON text block
+  equal to `structuredContent`; list results are `{"result": [...]}` in that
+  block instead of one text block per item.
+- Startup fails with an error for an unknown name in the tool allow-list.
 
 ### Added
 
+- `search_sections` and `read_section`: cited heading sections
+  (`path#Lstart-Lend`, heading path, content version) with a character budget,
+  continuation and `stale_citation`, `ambiguous_heading`, `too_large` and
+  `invalid_arguments` errors. CLI: `search --sections`.
+- Server instructions, and a `[server] tools` / `OBSIDIAN_GRAPH_TOOLS`
+  allow-list for the registered tools.
 - Added Python 3.14 to the required CI matrix without raising the 3.11 floor;
   added isolated wheel tests, dependency-bounds checks and non-blocking
   3.15/latest-stable canaries. `doctor --json` checks SQLite's version and JSON support.

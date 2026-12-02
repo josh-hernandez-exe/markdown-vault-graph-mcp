@@ -13,6 +13,7 @@ import tempfile
 from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 from .config import ENV_PREFIX, Config, IndexSection, VaultSection, load_config
 from .db import VaultDB, has_fts5
@@ -100,8 +101,9 @@ def cmd_tools(args: argparse.Namespace) -> int:
 def cmd_search(args: argparse.Namespace) -> int:
     cfg = _load(args)
     with VaultDB(cfg.resolved_db_path) as db:
+        search = db.search_sections if args.sections else db.search
         try:
-            rows = db.search(
+            rows: Any = search(
                 args.query, args.limit, args.offset, args.mode, args.path_prefix, args.tag
             )
         except ValueError as exc:
@@ -187,6 +189,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--mode", choices=("simple", "fts"), default="simple")
     s.add_argument("--path-prefix", default="")
     s.add_argument("--tag")
+    s.add_argument(
+        "--sections", action="store_true", help="Rank heading sections with line citations."
+    )
     s.set_defaults(func=cmd_search)
 
     r = sub.add_parser("resolve", help="Resolve a note reference to a path.")

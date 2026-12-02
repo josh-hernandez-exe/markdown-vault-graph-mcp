@@ -15,6 +15,10 @@ folder_notes = ["index.md", "README.md"]
 wikilinks = true
 id_prefix = true
 
+[server]
+# Tools to expose in tools/list; ["*"] exposes all. Unknown names fail at startup.
+tools = ["*"]
+
 [vault]
 root = "."
 obsidian_dir = ".obsidian"

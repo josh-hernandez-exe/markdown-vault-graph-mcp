@@ -78,6 +78,11 @@ async def test_stdio_round_trip(tmp_path, mode):
         assert not stats.is_error and stats.structured_content["profile"] == "obsidian"
         search = await session.call_tool("search_notes", {"query": "welcome"})
         assert not search.is_error and search.structured_content["result"][0]["path"]
+        assert len(search.content) == 1
+        assert json.loads(search.content[0].text) == search.structured_content
+        sections = await session.call_tool("search_sections", {"query": "welcome"})
+        hit = sections.structured_content["hits"][0]
+        assert hit["citation"] == f"{hit['path']}#L{hit['line_start']}-L{hit['line_end']}"
         dates = await session.call_tool(
             "daily_notes_in_range", {"start": "2026-05-26", "end": "2026-05-26"}
         )
