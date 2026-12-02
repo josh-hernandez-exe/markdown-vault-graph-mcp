@@ -1,10 +1,10 @@
 {
-  "name": "obsidian-graph-mcp",
-  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "name": "markdown-vault-graph-mcp",
+  "build": { "dockerfile": "Dockerfile" },
   "features": {
     "ghcr.io/devcontainers/features/node:1": { "version": "lts" }
   },
-  "postCreateCommand": "pip install -e '.[dev,images,fetch]' && pre-commit install || true",
+  "postCreateCommand": "uv sync --locked --extra dev --extra images --extra fetch && uv run pre-commit install",
   "customizations": {
     "vscode": {
       "extensions": [
