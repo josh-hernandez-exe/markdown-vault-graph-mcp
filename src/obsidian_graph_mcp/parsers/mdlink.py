@@ -31,6 +31,10 @@ def extract_mdlinks(body_no_code: str) -> list[MdLink]:
         display = m.group(1)
         raw_target = m.group(2)
         heading = m.group(3) or None
+        if raw_target.startswith("<") and raw_target.endswith(">"):
+            raw_target, sep, anchor = raw_target[1:-1].partition("#")
+            if sep:
+                heading = anchor
         if raw_target.startswith("#"):  # pure in-page anchor
             continue
         out.append(
@@ -85,7 +89,7 @@ def classify_mdlink(
         joined = posixpath.normpath(posixpath.join(src_dir_vault_rel or ".", decoded))
         candidate = (vault_root / joined).resolve(strict=False)
 
-    abs_candidate = candidate.resolve(strict=False) if not candidate.is_absolute() else candidate
+    abs_candidate = candidate.resolve(strict=False)
 
     # vault?
     try:

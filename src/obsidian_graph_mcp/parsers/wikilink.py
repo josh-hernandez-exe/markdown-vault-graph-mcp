@@ -29,7 +29,7 @@ def extract_wikilinks(body_no_code: str) -> list[WikiLink]:
         target = m.group(1).strip()
         heading = (m.group(2) or "").strip() or None
         display = (m.group(3) or "").strip() or None
-        if target:
+        if target or heading:
             found.append(
                 WikiLink(
                     target=target,
@@ -46,7 +46,7 @@ def extract_wikilinks(body_no_code: str) -> list[WikiLink]:
         target = m.group(1).strip()
         heading = (m.group(2) or "").strip() or None
         display = (m.group(3) or "").strip() or None
-        if not target:
+        if not target and not heading:
             continue
         found.append(
             WikiLink(

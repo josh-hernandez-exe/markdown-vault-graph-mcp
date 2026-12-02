@@ -1,3 +1,20 @@
+profile = "auto"
+
+[profiles.plain]
+wikilinks = true
+
+[profiles.obsidian]
+wikilinks = true
+obsidian_settings = true
+
+[profiles.docs]
+wikilinks = false
+folder_notes = ["index.md", "README.md"]
+
+[profiles.zettelkasten]
+wikilinks = true
+id_prefix = true
+
 [vault]
 root = "."
 obsidian_dir = ".obsidian"
@@ -5,17 +22,23 @@ extra_roots = []
 
 [index]
 db_path = ""
+max_file_bytes = 5000000
+
+[dates]
+filename_format = "%Y-%m-%d"
+path_glob = "*"
+frontmatter_key = "date"
 
 [exclude]
 prefixes = [
-    ".trash/", ".git/", ".github/", ".vscode/",
+    ".trash/", ".git/", ".github/", ".vscode/", ".claude/", ".obsidian/",
+    "_temp/", "attachments/", "templates/",
     "node_modules/", ".venv/", "venv/", "__pycache__/",
 ]
-globs = ["*.excalidraw.md"]
+globs = ["*.excalidraw.md", ".code-*/*", "*/attachments/*", "*/node_modules/*"]
 files = [".env", ".env.example"]
 
 [features]
-parse_wikilinks = true
 parse_md_links = true
 parse_mermaid = true
 parse_latex = true
@@ -30,4 +53,4 @@ allow_url_fetch = false
 allowed_url_hosts = []
 fetch_timeout_sec = 10
 fetch_max_bytes = 2_000_000
-fetch_user_agent = "obsidian-graph-mcp/0.1 (+https://github.com/josh-hernandez-exe/obsidian-graph-mcp)"
+fetch_user_agent = "obsidian-graph-mcp/0.1"

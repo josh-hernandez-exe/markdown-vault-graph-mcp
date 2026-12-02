@@ -3,17 +3,29 @@
 Schema version is stored in ``meta``. Bumping :data:`SCHEMA_VERSION` triggers
 an automatic wipe + rebuild on next start.
 """
+
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-SCHEMA_VERSION = 2
+from typing_extensions import TypedDict
+
+SCHEMA_VERSION = 3
+
+
+class SearchHit(TypedDict):
+    path: str
+    title: str
+    score: float | None
+    snippet: str
+    engine: str
 
 
 _SCHEMA_SQL = """
@@ -45,7 +57,9 @@ CREATE TABLE IF NOT EXISTS links (
     heading TEXT,
     display TEXT,
     line INTEGER,
-    target_resolved_path TEXT
+    target_resolved_path TEXT,
+    status TEXT NOT NULL DEFAULT 'unresolved',
+    candidates_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE INDEX IF NOT EXISTS links_src_idx     ON links(src_path);
@@ -59,6 +73,24 @@ CREATE TABLE IF NOT EXISTS tags (
 );
 CREATE INDEX IF NOT EXISTS tags_tag_idx  ON tags(tag);
 CREATE INDEX IF NOT EXISTS tags_path_idx ON tags(path);
+
+CREATE TABLE IF NOT EXISTS properties (
+    path TEXT NOT NULL REFERENCES notes(path) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    PRIMARY KEY (key, path)
+);
+CREATE TABLE IF NOT EXISTS aliases (
+    name TEXT NOT NULL,
+    path TEXT NOT NULL REFERENCES notes(path) ON DELETE CASCADE,
+    PRIMARY KEY (name, path)
+);
+CREATE TABLE IF NOT EXISTS note_dates (
+    source TEXT NOT NULL,
+    day TEXT NOT NULL,
+    path TEXT NOT NULL REFERENCES notes(path) ON DELETE CASCADE,
+    PRIMARY KEY (source, day, path)
+);
 
 CREATE TABLE IF NOT EXISTS mermaid_blocks (
     src_path TEXT NOT NULL REFERENCES notes(path) ON DELETE CASCADE,
@@ -88,7 +120,9 @@ CREATE TABLE IF NOT EXISTS image_refs (
     mtime REAL
 );
 CREATE INDEX IF NOT EXISTS image_refs_src_idx ON image_refs(src_path);
+"""
 
+_FTS_SQL = """
 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
     path UNINDEXED,
     title,
@@ -96,6 +130,17 @@ CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
     tokenize = 'porter unicode61'
 );
 """
+
+
+def has_fts5(conn: sqlite3.Connection) -> bool:
+    try:
+        conn.execute("CREATE VIRTUAL TABLE temp.fts_probe USING fts5(x)")
+    except sqlite3.OperationalError as exc:
+        if str(exc) != "no such module: fts5":
+            raise
+        return False
+    conn.execute("DROP TABLE temp.fts_probe")
+    return True
 
 
 class VaultDB:
@@ -107,13 +152,16 @@ class VaultDB:
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.close(os.open(db_path, os.O_CREAT | os.O_RDWR, 0o600))
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode = WAL;")
         self._conn.execute("PRAGMA foreign_keys = ON;")
         self._conn.execute("PRAGMA synchronous = NORMAL;")
+        self.fts5 = has_fts5(self._conn)
+        self._text_table = "notes_fts" if self.fts5 else "note_text"
         self._init_schema()
 
     # ------------------------------------------------------------------ #
@@ -133,6 +181,10 @@ class VaultDB:
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
+            if self._conn.in_transaction:
+                yield self._conn
+                return
+            self._conn.execute("BEGIN IMMEDIATE")
             try:
                 yield self._conn
                 self._conn.commit()
@@ -146,10 +198,8 @@ class VaultDB:
 
     def _init_schema(self) -> None:
         with self._lock:
-            self._conn.executescript(_SCHEMA_SQL)
-            cur = self._conn.execute(
-                "SELECT value FROM meta WHERE key = 'schema_version'"
-            )
+            self._create_tables()
+            cur = self._conn.execute("SELECT value FROM meta WHERE key = 'schema_version'")
             row = cur.fetchone()
             current = int(row["value"]) if row else None
             if current is None:
@@ -161,21 +211,33 @@ class VaultDB:
             elif current != SCHEMA_VERSION:
                 self._wipe_and_recreate()
 
+    def _create_tables(self) -> None:
+        self._conn.executescript(_SCHEMA_SQL)
+        self._conn.execute(
+            _FTS_SQL
+            if self.fts5
+            else "CREATE TABLE IF NOT EXISTS note_text(path TEXT PRIMARY KEY, title TEXT, body TEXT)"
+        )
+
     def _wipe_and_recreate(self) -> None:
-        cur = self._conn.executescript(
+        if self.fts5:
+            self._conn.execute("DROP TABLE IF EXISTS notes_fts")
+        self._conn.executescript(
             """
-            DROP TABLE IF EXISTS notes_fts;
+            DROP TABLE IF EXISTS note_text;
             DROP TABLE IF EXISTS image_refs;
             DROP TABLE IF EXISTS latex_blocks;
             DROP TABLE IF EXISTS mermaid_blocks;
             DROP TABLE IF EXISTS tags;
+            DROP TABLE IF EXISTS aliases;
+            DROP TABLE IF EXISTS properties;
+            DROP TABLE IF EXISTS note_dates;
             DROP TABLE IF EXISTS links;
             DROP TABLE IF EXISTS notes;
             DROP TABLE IF EXISTS meta;
             """
         )
-        _ = cur
-        self._conn.executescript(_SCHEMA_SQL)
+        self._create_tables()
         self._conn.execute(
             "INSERT INTO meta(key, value) VALUES ('schema_version', ?)",
             (str(SCHEMA_VERSION),),
@@ -197,6 +259,8 @@ class VaultDB:
         size: int,
         body: str,
         parse_error: str | None = None,
+        dates: dict[str, str] | None = None,
+        aliases: Iterable[str] = (),
     ) -> None:
         title_lower = title.lower() if title else None
         stem_lower = stem.lower()
@@ -218,10 +282,28 @@ class VaultDB:
                 """,
                 (path, title, title_lower, stem_lower, fm_json, mtime, size, parse_error),
             )
-            c.execute("DELETE FROM notes_fts WHERE path = ?", (path,))
+            c.execute(f"DELETE FROM {self._text_table} WHERE path = ?", (path,))
             c.execute(
-                "INSERT INTO notes_fts(path, title, body) VALUES(?, ?, ?)",
+                f"INSERT INTO {self._text_table}(path, title, body) VALUES(?, ?, ?)",
                 (path, title or "", body),
+            )
+            c.execute("DELETE FROM aliases WHERE path=?", (path,))
+            c.executemany(
+                "INSERT INTO aliases VALUES(?, ?)",
+                [(a, path) for a in {s.casefold() for s in aliases}],
+            )
+            c.execute("DELETE FROM note_dates WHERE path=?", (path,))
+            c.executemany(
+                "INSERT INTO note_dates VALUES(?, ?, ?)",
+                [(k, v, path) for k, v in (dates or {}).items()],
+            )
+            c.execute("DELETE FROM properties WHERE path=?", (path,))
+            c.executemany(
+                "INSERT INTO properties VALUES(?, ?, ?)",
+                [
+                    (path, k, json.dumps(v, ensure_ascii=False))
+                    for k, v in (frontmatter or {}).items()
+                ],
             )
 
     def replace_tags(self, path: str, tags: Iterable[str]) -> None:
@@ -285,7 +367,7 @@ class VaultDB:
     def delete_path(self, path: str) -> None:
         with self.tx() as c:
             c.execute("DELETE FROM notes WHERE path = ?", (path,))
-            c.execute("DELETE FROM notes_fts WHERE path = ?", (path,))
+            c.execute(f"DELETE FROM {self._text_table} WHERE path = ?", (path,))
 
     def set_meta(self, key: str, value: str) -> None:
         with self.tx() as c:
@@ -307,6 +389,14 @@ class VaultDB:
         rows = self.execute("SELECT * FROM notes WHERE path = ?", (path,))
         return rows[0] if rows else None
 
+    def matching_note_paths(self, ref: str) -> list[str]:
+        rows = self.execute(
+            "SELECT path FROM notes WHERE path IN (?, ?, ?) ORDER BY path",
+            (ref, ref + ".md", ref + ".markdown"),
+        )
+        paths = [r["path"] for r in rows]
+        return [ref] if ref in paths else paths
+
     def get_meta(self, key: str) -> str | None:
         rows = self.execute("SELECT value FROM meta WHERE key = ?", (key,))
         return rows[0]["value"] if rows else None
@@ -314,18 +404,96 @@ class VaultDB:
     def all_paths_and_mtimes(self) -> dict[str, float]:
         return {r["path"]: r["mtime"] for r in self.execute("SELECT path, mtime FROM notes")}
 
+    def search(
+        self,
+        query: str,
+        limit: int = 20,
+        offset: int = 0,
+        mode: Literal["simple", "fts"] = "simple",
+        path_prefix: str = "",
+        tag: str | None = None,
+    ) -> list[SearchHit]:
+        if not query.strip() or "\0" in query:
+            raise ValueError("Provide non-empty search text without NUL characters")
+        terms = query.split()
+        if len(terms) > 100 or len(query) > 4096:
+            raise ValueError("Search is limited to 100 terms and 4096 characters")
+        filters = """instr(n.path, ?) = 1 AND (? IS NULL OR EXISTS
+            (SELECT 1 FROM tags t WHERE t.path=n.path AND t.tag = ? COLLATE NOCASE))"""
+        params = (
+            path_prefix,
+            tag,
+            tag.lstrip("#") if tag else None,
+            min(max(limit, 1), 200),
+            max(offset, 0),
+        )
+        if not self.fts5:
+            if mode == "fts":
+                raise ValueError("FTS5 is unavailable; use simple mode for substring search")
+            clauses = " AND ".join(
+                "instr(lower(t.title || ' ' || t.body),lower(?))>0" for _ in terms
+            )
+            rows = self.execute(
+                f"""SELECT n.path,n.title,substr(t.body,
+                    max(1,instr(lower(t.body),lower(?))-40),160) AS snippet
+                    FROM note_text t JOIN notes n USING(path) WHERE {clauses} AND {filters}
+                    ORDER BY n.path LIMIT ? OFFSET ?""",
+                (terms[0], *terms, *params),
+            )
+            return [
+                SearchHit(
+                    path=r["path"],
+                    title=r["title"],
+                    score=None,
+                    snippet=r["snippet"],
+                    engine="substring",
+                )
+                for r in rows
+            ]
+        # Quote each user term independently; punctuation isn't an FTS operator in simple mode.
+        match = (
+            query if mode == "fts" else " ".join('"' + t.replace('"', '""') + '"' for t in terms)
+        )
+        try:
+            rows = self.execute(
+                f"""SELECT n.path, n.title, bm25(notes_fts) AS score,
+                          snippet(notes_fts, 2, '<mark>', '</mark>', '…', 12) AS snippet
+                     FROM notes_fts JOIN notes n ON n.path=notes_fts.path
+                    WHERE notes_fts MATCH ? AND {filters}
+                    ORDER BY score, n.path LIMIT ? OFFSET ?""",
+                (match, *params),
+            )
+        except sqlite3.OperationalError as exc:
+            if mode != "fts" or not str(exc).startswith(
+                ("fts5:", "unterminated string", "no such column:")
+            ):
+                raise
+            raise ValueError(f"Invalid FTS5 query: {exc}") from exc
+        return [
+            SearchHit(
+                path=r["path"],
+                title=r["title"],
+                score=r["score"],
+                snippet=r["snippet"],
+                engine="fts5",
+            )
+            for r in rows
+        ]
+
     def stats(self) -> dict[str, Any]:
         def one(sql: str) -> int:
             return int(self.execute(sql)[0][0])
 
         return {
             "schema_version": SCHEMA_VERSION,
+            "search_engine": "fts5" if self.fts5 else "substring",
             "notes": one("SELECT COUNT(*) FROM notes"),
             "links": one("SELECT COUNT(*) FROM links"),
             "tags": one("SELECT COUNT(*) FROM tags"),
             "mermaid_blocks": one("SELECT COUNT(*) FROM mermaid_blocks"),
             "latex_blocks": one("SELECT COUNT(*) FROM latex_blocks"),
             "image_refs": one("SELECT COUNT(*) FROM image_refs"),
+            "parse_error_count": one("SELECT COUNT(*) FROM notes WHERE parse_error IS NOT NULL"),
             "db_path": str(self.db_path),
             "last_rebuild": self.get_meta("last_rebuild"),
         }
@@ -343,23 +511,26 @@ class VaultDB:
         """
         ref = ref.strip()
         # 1. exact path
-        if self.get_note(ref) is not None:
-            return ref, [ref]
+        paths = self.matching_note_paths(ref)
+        if paths:
+            return (paths[0] if len(paths) == 1 else None), paths
         # Strip ``.md`` if present for title/stem matching.
         stripped = ref[:-3] if ref.lower().endswith(".md") else ref
         low = stripped.lower()
-        # 2. title (case-insensitive)
         rows = self.execute(
-            "SELECT path FROM notes WHERE title_lower = ?", (low,)
+            "SELECT path FROM aliases WHERE name=? ORDER BY path", (ref.casefold(),)
         )
+        if rows:
+            paths = [r["path"] for r in rows]
+            return (paths[0] if len(paths) == 1 else None), paths
+        # Title (case-insensitive)
+        rows = self.execute("SELECT path FROM notes WHERE title_lower = ? ORDER BY path", (low,))
         if len(rows) == 1:
             return rows[0]["path"], [rows[0]["path"]]
         if len(rows) > 1:
             return None, [r["path"] for r in rows]
         # 3. stem (case-insensitive)
-        rows = self.execute(
-            "SELECT path FROM notes WHERE stem_lower = ?", (low,)
-        )
+        rows = self.execute("SELECT path FROM notes WHERE stem_lower = ? ORDER BY path", (low,))
         if len(rows) == 1:
             return rows[0]["path"], [rows[0]["path"]]
         return None, [r["path"] for r in rows]

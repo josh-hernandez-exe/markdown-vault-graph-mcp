@@ -4,14 +4,19 @@
 
 - Splits frontmatter (`python-frontmatter`) → body.
 - Title precedence: frontmatter `title` → first H1 → file stem.
-- Tags: frontmatter `tags` (str or list) ∪ inline `#tag` (outside fenced code).
-- Returns a `body_no_code` view where fenced code blocks are replaced with
-  blank lines of equal length so downstream parsers preserve line numbers.
+- Tags: frontmatter `tags` (str or list) plus inline `#tag` outside code.
+- The CommonMark block tokenizer identifies fenced and indented code. The
+  parser masks code blocks, equal-backtick inline spans and comments, retaining
+  source lines, including the lines occupied by frontmatter.
+- YAML dates become ISO strings; malformed metadata and invalid UTF-8 are
+  reported in index status without dropping otherwise readable notes.
 
 ## Wikilinks (`parsers/wikilink.py`)
 
 Recognises `[[Page]]`, `[[Page#heading]]`, `[[Page|Display]]`, and the embed
-form `![[…]]`. Empty links (`[[ ]]`) are rejected by the regex itself.
+form `![[…]]`. Empty links are rejected; heading-only `[[#Heading]]` links
+are retained as self-links. See [link resolution](link-resolution.md) for the
+supported syntax and limitations.
 
 ## Markdown links (`parsers/mdlink.py`)
 

@@ -7,21 +7,18 @@ Layers (last-wins):
 3. Environment variables prefixed ``OBSIDIAN_GRAPH_``.
 4. CLI flags.
 """
+
 from __future__ import annotations
 
+import hashlib
 import os
+import tomllib
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
 import platformdirs
-
-try:
-    import tomllib  # type: ignore[attr-defined]
-except ModuleNotFoundError:  # pragma: no cover - py<3.11
-    import tomli as tomllib  # type: ignore[no-redef]
-
 
 APP_NAME = "obsidian-graph-mcp"
 ENV_PREFIX = "OBSIDIAN_GRAPH_"
@@ -37,6 +34,14 @@ class VaultSection:
 @dataclass
 class IndexSection:
     db_path: Path | None = None
+    max_file_bytes: int = 5_000_000
+
+
+@dataclass
+class DatesSection:
+    filename_format: str = "%Y-%m-%d"
+    path_glob: str = "*"
+    frontmatter_key: str = "date"
 
 
 @dataclass
@@ -79,6 +84,10 @@ class Config:
     links: LinksSection = field(default_factory=LinksSection)
     network: NetworkSection = field(default_factory=NetworkSection)
     config_path: Path | None = None
+    profile: str = "obsidian"
+    dates: DatesSection = field(default_factory=DatesSection)
+    folder_notes: list[str] = field(default_factory=list)
+    id_prefix: bool = False
 
     @property
     def allowed_roots(self) -> list[Path]:
@@ -87,8 +96,14 @@ class Config:
     @property
     def resolved_db_path(self) -> Path:
         if self.index.db_path:
-            return self.index.db_path
-        return Path(platformdirs.user_data_dir(APP_NAME)) / "index.sqlite3"
+            path = self.index.db_path.expanduser().resolve()
+        else:
+            identity = os.path.normcase(str(self.vault.root.resolve()))
+            key = hashlib.sha256(os.fsencode(identity)).hexdigest()
+            path = (Path(platformdirs.user_cache_dir(APP_NAME)) / key / "index.sqlite3").resolve()
+        if path.is_relative_to(self.vault.root.resolve()):
+            raise ValueError("The index path is inside this vault. Set --db to a path outside it.")
+        return path
 
 
 # --------------------------------------------------------------------------- #
@@ -97,9 +112,11 @@ class Config:
 
 
 def _load_default_toml() -> dict[str, Any]:
-    raw = resources.files("obsidian_graph_mcp.resources").joinpath(
-        "default_config.toml"
-    ).read_text(encoding="utf-8")
+    raw = (
+        resources.files("obsidian_graph_mcp.resources")
+        .joinpath("default_config.toml")
+        .read_text(encoding="utf-8")
+    )
     return tomllib.loads(raw)
 
 
@@ -140,12 +157,15 @@ def _apply_env(data: dict[str, Any]) -> None:
             data.setdefault(section, {})[key] = caster(os.environ[full])
 
 
-def _detect_vault_root(start: Path, obsidian_dir: str) -> Path | None:
+def _detect_vault_root(start: Path) -> Path:
     cur = start.resolve()
     for parent in [cur, *cur.parents]:
-        if (parent / obsidian_dir).is_dir():
+        if any(
+            (parent / marker).exists()
+            for marker in ("obsidian-graph-mcp.toml", ".obsidian", ".git")
+        ):
             return parent
-    return None
+    return cur
 
 
 def load_config(
@@ -157,29 +177,22 @@ def load_config(
     """Load and merge configuration from all layers, then build a :class:`Config`."""
     data = _load_default_toml()
 
-    # Locate the config file: explicit path, then vault_root/obsidian-graph-mcp.toml,
-    # then cwd/obsidian-graph-mcp.toml.
-    resolved_config_path: Path | None = None
-    if config_path is not None:
-        resolved_config_path = config_path
-    else:
-        candidates: list[Path] = []
-        if vault_root is not None:
-            candidates.append(vault_root / "obsidian-graph-mcp.toml")
-        candidates.append(Path.cwd() / "obsidian-graph-mcp.toml")
-        for c in candidates:
-            if c.is_file():
-                resolved_config_path = c
-                break
-
-    if resolved_config_path and resolved_config_path.is_file():
+    env_root = os.getenv(ENV_PREFIX + "VAULT_ROOT")
+    root = vault_root or (Path(env_root) if env_root else _detect_vault_root(Path.cwd()))
+    candidate = root / "obsidian-graph-mcp.toml"
+    resolved_config_path = config_path or (candidate if candidate.is_file() else None)
+    if resolved_config_path:
         _deep_merge(data, _read_toml_file(resolved_config_path))
+    else:
+        data["vault"]["root"] = str(root.resolve())
 
     _apply_env(data)
 
     # CLI overrides
     if vault_root is not None:
-        data.setdefault("vault", {})["root"] = str(vault_root)
+        data.setdefault("vault", {})["root"] = str(vault_root.resolve())
+    elif env_root:
+        data["vault"]["root"] = str(Path(env_root).resolve())
     if db_path is not None:
         data.setdefault("index", {})["db_path"] = str(db_path)
 
@@ -198,12 +211,18 @@ def _build_config(data: dict[str, Any], config_path: Path | None) -> Config:
 
     obsidian_dir = v.get("obsidian_dir", ".obsidian")
 
-    # Auto-detect vault root if the configured path looks like cwd default and
-    # cwd itself isn't a vault.
-    if raw_root in {".", ""} and not (vault_root / obsidian_dir).is_dir():
-        detected = _detect_vault_root(Path.cwd(), obsidian_dir)
-        if detected is not None:
-            vault_root = detected
+    profile = data.get("profile", "auto")
+    if profile == "auto":
+        if obsidian_dir and (vault_root / obsidian_dir).is_dir():
+            profile = "obsidian"
+        elif (vault_root / "mkdocs.yml").is_file() or any(vault_root.glob("docusaurus.config.*")):
+            profile = "docs"
+        else:
+            profile = "plain"
+    presets = data["profiles"]
+    if profile not in presets:
+        raise ValueError(f"Unknown Markdown profile: {profile!r}")
+    preset = presets[profile]
 
     extra_roots = []
     for r in v.get("extra_roots", []):
@@ -215,7 +234,9 @@ def _build_config(data: dict[str, Any], config_path: Path | None) -> Config:
         extra_roots.append(p)
 
     vault_section = VaultSection(
-        root=vault_root, obsidian_dir=obsidian_dir, extra_roots=extra_roots
+        root=vault_root,
+        obsidian_dir=obsidian_dir if preset.get("obsidian_settings") else "",
+        extra_roots=extra_roots,
     )
 
     ix = data.get("index", {})
@@ -228,7 +249,11 @@ def _build_config(data: dict[str, Any], config_path: Path | None) -> Config:
         if not dbp.is_absolute():
             dbp = (base_dir / dbp).resolve()
         db_path = dbp
-    index_section = IndexSection(db_path=db_path)
+    index_section = IndexSection(
+        db_path=db_path, max_file_bytes=int(ix.get("max_file_bytes", 5_000_000))
+    )
+    if index_section.max_file_bytes <= 0:
+        raise ValueError("index.max_file_bytes must be positive")
 
     ex = data.get("exclude", {})
     exclude_section = ExcludeSection(
@@ -239,7 +264,7 @@ def _build_config(data: dict[str, Any], config_path: Path | None) -> Config:
 
     fe = data.get("features", {})
     features_section = FeaturesSection(
-        parse_wikilinks=bool(fe.get("parse_wikilinks", True)),
+        parse_wikilinks=bool(fe.get("parse_wikilinks", preset["wikilinks"])),
         parse_md_links=bool(fe.get("parse_md_links", True)),
         parse_mermaid=bool(fe.get("parse_mermaid", True)),
         parse_latex=bool(fe.get("parse_latex", True)),
@@ -258,9 +283,7 @@ def _build_config(data: dict[str, Any], config_path: Path | None) -> Config:
         allowed_url_hosts=list(nw.get("allowed_url_hosts", [])),
         fetch_timeout_sec=float(nw.get("fetch_timeout_sec", 10)),
         fetch_max_bytes=int(nw.get("fetch_max_bytes", 2_000_000)),
-        fetch_user_agent=str(
-            nw.get("fetch_user_agent", "obsidian-graph-mcp/0.1")
-        ),
+        fetch_user_agent=str(nw.get("fetch_user_agent", "obsidian-graph-mcp/0.1")),
     )
 
     return Config(
@@ -271,4 +294,8 @@ def _build_config(data: dict[str, Any], config_path: Path | None) -> Config:
         links=links_section,
         network=network_section,
         config_path=config_path,
+        profile=profile,
+        dates=DatesSection(**data.get("dates", {})),
+        folder_notes=list(preset.get("folder_notes", [])),
+        id_prefix=preset.get("id_prefix", False),
     )

@@ -1,3 +1,6 @@
+import pytest
+
+from obsidian_graph_mcp import db as database
 from obsidian_graph_mcp.db import SCHEMA_VERSION, VaultDB
 
 
@@ -10,6 +13,7 @@ def test_schema_and_round_trip(tmp_path):
     )
     assert db.get_note("a.md")["title"] == "A"
     # FTS
+    assert db.fts5, "Required CI interpreters must include SQLite FTS5"
     rows = db.execute(
         "SELECT path FROM notes_fts WHERE notes_fts MATCH ?", ("hello",)
     )
@@ -22,6 +26,21 @@ def test_schema_and_round_trip(tmp_path):
     assert db.get_note("a.md") is None
     assert db.execute("SELECT * FROM tags WHERE path='a.md'") == []
     db.close()
+
+
+def test_substring_backend_without_fts5(monkeypatch, tmp_path):
+    monkeypatch.setattr(database, "has_fts5", lambda _: False)
+    with VaultDB(tmp_path / "cache.sqlite3") as db:
+        db.upsert_note(path="Herbs.md", title="Basil", stem="Herbs", body="Dried oregano",
+                       mtime=0, size=1, frontmatter={})
+        assert db.stats()["search_engine"] == "substring"
+        assert db.search("BAS oregano") == [{"path": "Herbs.md", "title": "Basil", "score": None,
+                                             "snippet": "Dried oregano", "engine": "substring"}]
+        assert db.search("Mint") == []
+        with pytest.raises(ValueError, match="FTS5 is unavailable"):
+            db.search("oregano OR basil", mode="fts")
+        db.delete_path("Herbs.md")
+        assert db.search("oregano") == []
 
 
 def test_resolve_ref_title_and_stem(tmp_path):

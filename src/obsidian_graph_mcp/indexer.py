@@ -1,10 +1,16 @@
 """Vault walker, parser orchestration, and SQLite reconciliation."""
+
 from __future__ import annotations
 
 import fnmatch
+import hashlib
+import json
 import logging
+import os
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import date, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -13,10 +19,11 @@ from .db import VaultDB
 from .obsidian.profile import ObsidianProfile, derived_excludes, load_profile
 from .parsers.images import extract_image_refs
 from .parsers.latex import extract_latex
-from .parsers.mdlink import classify_mdlink, extract_mdlinks
+from .parsers.mdlink import MdLink, classify_mdlink, extract_mdlinks
 from .parsers.mermaid import extract_mermaid
 from .parsers.note import parse_note
 from .parsers.wikilink import extract_wikilinks
+from .safety import is_inside_allowed_roots
 
 logger = logging.getLogger("obsidian_graph_mcp.indexer")
 
@@ -44,9 +51,7 @@ class Indexer:
         if self.profile.attachment_folder:
             prefixes.append(self.profile.attachment_folder.rstrip("/") + "/")
         # Normalise: posix-style with no leading "./"
-        self._exclude_prefixes = tuple(
-            p.replace("\\", "/").lstrip("./") for p in prefixes
-        )
+        self._exclude_prefixes = tuple(p.replace("\\", "/").removeprefix("./") for p in prefixes)
         self._exclude_globs = tuple(cfg.exclude.globs)
         self._exclude_files = set(cfg.exclude.files)
 
@@ -71,16 +76,26 @@ class Indexer:
         root = self.cfg.vault.root
         if not root.is_dir():
             return out
-        for p in root.rglob("*.md"):
-            if not p.is_file():
-                continue
-            try:
+        for folder, dirs, names in os.walk(root):
+            parent = Path(folder)
+            dirs[:] = [
+                d
+                for d in dirs
+                if not self.is_excluded((parent / d).relative_to(root).as_posix() + "/")
+                and not (parent / d).is_symlink()
+                and (parent / d).resolve() == parent / d
+            ]
+            for name in names:
+                p = parent / name
+                if (
+                    p.suffix.lower() not in {".md", ".markdown"}
+                    or p.is_symlink()
+                    or not p.is_file()
+                ):
+                    continue
                 rel = p.relative_to(root).as_posix()
-            except ValueError:
-                continue
-            if self.is_excluded(rel):
-                continue
-            out.append(p)
+                if not self.is_excluded(rel):
+                    out.append(p)
         return out
 
     # ------------------------------------------------------------------ #
@@ -93,17 +108,49 @@ class Indexer:
             rel = path.relative_to(self.cfg.vault.root).as_posix()
         except ValueError:
             return False
-        if self.is_excluded(rel):
+        if self.is_excluded(rel) or path.resolve() != path or not path.is_file():
             return False
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
             stat = path.stat()
+            with path.open("rb") as stream:
+                raw = stream.read(self.cfg.index.max_file_bytes + 1)
         except OSError as exc:
             logger.warning("read failed: %s (%s)", path, exc)
             return False
 
+        if len(raw) > self.cfg.index.max_file_bytes or b"\0" in raw:
+            logger.warning("skipping oversized or binary note: %s", rel)
+            return False
+        try:
+            text = raw.decode("utf-8-sig")
+            encoding_error = None
+        except UnicodeDecodeError:
+            text = raw.decode("utf-8-sig", errors="replace")
+            encoding_error = "invalid UTF-8"
         stem = path.stem
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
         parsed = parse_note(text, stem=stem)
+        dates = {}
+        if fnmatch.fnmatchcase(rel, self.cfg.dates.path_glob):
+            try:
+                dates["filename"] = (
+                    datetime.strptime(stem, self.cfg.dates.filename_format).date().isoformat()
+                )
+            except ValueError:
+                pass  # Most notes do not have a date for a filename.
+        value = parsed.frontmatter.get(self.cfg.dates.frontmatter_key)
+        if isinstance(value, str):
+            try:
+                dates["frontmatter"] = date.fromisoformat(value).isoformat()
+            except ValueError:
+                pass  # Only calendar dates participate in date-range queries.
+        aliases = parsed.frontmatter.get("aliases", [])
+        if isinstance(aliases, str):
+            aliases = [aliases]
+        aliases = [a for a in aliases if isinstance(a, str)] if isinstance(aliases, list) else []
+        prefix = stem.partition(" ")[0]
+        if self.cfg.id_prefix and prefix.isdigit():
+            aliases.append(prefix)
 
         self.db.upsert_note(
             path=rel,
@@ -113,7 +160,9 @@ class Indexer:
             mtime=stat.st_mtime,
             size=stat.st_size,
             body=parsed.body,
-            parse_error=parsed.parse_error,
+            parse_error=parsed.parse_error or encoding_error,
+            dates=dates,
+            aliases=aliases,
         )
         self.db.replace_tags(rel, parsed.tags)
 
@@ -122,13 +171,23 @@ class Indexer:
         src_dir = posixpath_dirname(rel)
 
         if self.cfg.features.parse_wikilinks:
-            for wl in extract_wikilinks(parsed.body_no_code):
-                row = self._wikilink_to_row(rel, wl)
-                if row is not None:
-                    link_rows.append(row)
+            for wl in extract_wikilinks(parsed.link_text):
+                link_rows.append(
+                    {
+                        "src_path": rel,
+                        "link_kind": "embed" if wl.is_embed else "wiki",
+                        "target_class": "vault",
+                        "target": wl.target or rel,
+                        "target_lower": (wl.target or rel).lower(),
+                        "heading": wl.heading,
+                        "display": wl.display,
+                        "line": wl.line,
+                        "target_resolved_path": None,
+                    }
+                )
 
         if self.cfg.features.parse_md_links:
-            for ml in extract_mdlinks(parsed.body_no_code):
+            for ml in extract_mdlinks(parsed.link_text):
                 classify_mdlink(
                     ml,
                     src_dir_vault_rel=src_dir,
@@ -171,6 +230,8 @@ class Indexer:
                     for b in mblocks
                 ],
             )
+        else:
+            self.db.replace_mermaid(rel, [])
         if self.cfg.features.parse_latex:
             lblocks = extract_latex(parsed.body_no_code)
             self.db.replace_latex(
@@ -186,10 +247,12 @@ class Indexer:
                     for b in lblocks
                 ],
             )
+        else:
+            self.db.replace_latex(rel, [])
 
         if self.cfg.features.cache_image_meta:
             refs = extract_image_refs(
-                parsed.body_no_code,
+                parsed.link_text,
                 src_dir_vault_rel=src_dir,
                 vault_root=self.cfg.vault.root,
                 attachment_folder=self.profile.attachment_folder,
@@ -210,86 +273,59 @@ class Indexer:
                     for r in refs
                 ],
             )
-        return True
-
-    def _wikilink_to_row(self, src_rel: str, wl: Any) -> dict[str, Any] | None:
-        """Resolve a wikilink and produce a row dict, or None to skip.
-
-        Resolution: try exact path; then title_lower; then stem_lower.
-        Ambiguous → ``target_resolved_path = NULL``.
-        """
-        target = wl.target
-        # If the wikilink target itself contains a path separator, treat it
-        # as a path (rare but legal).
-        resolved: str | None = None
-        if "/" in target or "\\" in target:
-            from .parsers.mdlink import MdLink, classify_mdlink
-
-            stub = MdLink(display=wl.display or "", raw_target=target, heading=wl.heading, line=wl.line)
-            classify_mdlink(
-                stub,
-                src_dir_vault_rel=posixpath_dirname(src_rel),
-                vault_root=self.cfg.vault.root,
-                extra_roots=self.cfg.vault.extra_roots,
-            )
-            resolved = stub.resolved_path
         else:
-            low = target.lower()
-            # Try treating it as a vault path/title/stem against the DB.
-            rows = self.db.execute(
-                """
-                SELECT path FROM notes
-                WHERE path = ?
-                   OR title_lower = ?
-                   OR stem_lower = ?
-                """,
-                (target, low, low),
-            )
-            paths = sorted({r["path"] for r in rows})
-            if len(paths) == 1:
-                resolved = paths[0]
-
-        return {
-            "src_path": src_rel,
-            "link_kind": "embed" if wl.is_embed else "wiki",
-            "target_class": "vault",
-            "target": target,
-            "target_lower": target.lower(),
-            "heading": wl.heading,
-            "display": wl.display,
-            "line": wl.line,
-            "target_resolved_path": resolved,
-        }
+            self.db.replace_image_refs(rel, [])
+        return True
 
     # ------------------------------------------------------------------ #
     # orchestrations                                                     #
     # ------------------------------------------------------------------ #
 
-    def full_rebuild(self) -> IndexResult:
+    def full_rebuild(self, *, force: bool = False) -> IndexResult:
         t0 = time.time()
         result = IndexResult()
         files = self._iter_markdown_files()
         seen: set[str] = set()
+        signature = hashlib.sha256(
+            json.dumps(
+                [asdict(self.cfg), asdict(self.profile), self.db.fts5], sort_keys=True, default=str
+            ).encode()
+        ).hexdigest()
+        previous = {
+            r["path"]: (r["mtime"], r["size"])
+            for r in self.db.execute("SELECT path, mtime, size FROM notes")
+        }
+        warm = (
+            not force
+            and not self.cfg.features.cache_image_meta
+            and self.db.get_meta("config_hash") == signature
+        )
         # Two-pass so wikilink resolution can find titles defined elsewhere.
         for p in files:
             result.scanned += 1
             try:
-                ok = self.index_file(p)
+                rel = p.relative_to(self.cfg.vault.root).as_posix()
+                stat = p.stat()
+                if warm and previous.get(rel) == (stat.st_mtime, stat.st_size):
+                    seen.add(rel)
+                    result.skipped += 1
+                    continue
+                with self.db.tx():
+                    ok = self.index_file(p)
                 if ok:
                     result.upserted += 1
-                    seen.add(p.relative_to(self.cfg.vault.root).as_posix())
+                    seen.add(rel)
                 else:
                     result.skipped += 1
             except Exception as exc:
                 logger.exception("index error: %s (%s)", p, exc)
                 result.errors += 1
-        # Second pass: re-resolve links now that all notes exist.
-        self._reresolve_all_links()
-        # Reconcile deletions.
-        known = set(self.db.all_paths_and_mtimes().keys())
-        for stale in known - seen:
+        for stale in previous.keys() - seen:
             self.db.delete_path(stale)
             result.deleted += 1
+        self._reresolve_all_links()
+        self.db.set_meta("config_hash", signature)
+        self.db.set_meta("index_errors", str(result.errors))
         result.elapsed_sec = time.time() - t0
         self.db.set_meta("last_rebuild", str(int(time.time())))
         return result
@@ -299,65 +335,77 @@ class Indexer:
             rel = path.relative_to(self.cfg.vault.root).as_posix()
         except ValueError:
             return
-        if not path.exists():
-            self.db.delete_path(rel)
+        if path.suffix.lower() not in {".md", ".markdown"} or self.is_excluded(rel):
             return
-        if path.suffix.lower() != ".md":
-            return
-        if self.is_excluded(rel):
-            return
-        self.index_file(path)
-        # Re-resolve unresolved wiki links that might point to this file's title.
-        self._reresolve_links_for_target(rel)
+        with self.db.tx():
+            if not path.exists() or not self.index_file(path):
+                self.db.delete_path(rel)
+            self._reresolve_all_links()
 
     def _reresolve_all_links(self) -> None:
-        """Resolve any wiki link rows whose ``target_resolved_path`` is NULL."""
-        rows = self.db.execute(
-            """
-            SELECT rowid, target_lower
-              FROM links
-             WHERE link_kind IN ('wiki','embed')
-               AND target_class = 'vault'
-               AND target_resolved_path IS NULL
-            """
-        )
-        updates: list[tuple[str, int]] = []
-        for r in rows:
-            low = r["target_lower"]
-            matches = self.db.execute(
-                "SELECT path FROM notes WHERE title_lower=? OR stem_lower=?",
-                (low, low),
-            )
-            paths = sorted({m["path"] for m in matches})
+        """Resolve against the complete index, including previously resolved edges."""
+        root = self.cfg.vault.root
+
+        @lru_cache(maxsize=8192)
+        def resolve(folder: str, target: str, kind: str) -> tuple[str | None, str, list[str]]:
+            if kind == "url":
+                return None, "external_url", []
+            if kind.startswith("md_") or "/" in target or Path(target).suffix:
+                ml = classify_mdlink(
+                    MdLink("", target, None, 0),
+                    src_dir_vault_rel=folder if kind.startswith("md_") else "",
+                    vault_root=root,
+                    extra_roots=self.cfg.vault.extra_roots,
+                )
+                if ml.target_class != "vault":
+                    return ml.resolved_path, "outside_root", []
+                path = ml.resolved_path or ""
+                paths = self.db.matching_note_paths(path)
+                if paths:
+                    if len(paths) == 1:
+                        return paths[0], "resolved", []
+                    return None, "ambiguous", paths
+                for name in self.cfg.folder_notes:
+                    p = (Path(path) / name).as_posix()
+                    if self.db.get_note(p):
+                        return p, "resolved", []
+                candidate = root / path
+                if candidate.suffix.lower() not in {".md", ".markdown", ""}:
+                    if is_inside_allowed_roots(candidate, [root]) and candidate.is_file():
+                        return None, "attachment", []
+                if kind.startswith("md_") or "/" in target:
+                    return None, "unresolved", []
+            stem = target.removesuffix(".md")
+            paths = [
+                r["path"]
+                for r in self.db.execute(
+                    "SELECT path FROM notes WHERE stem_lower=? ORDER BY path", (stem.lower(),)
+                )
+            ]
+            if not paths:
+                _, paths = self.db.resolve_ref(target)
+            if len(paths) > 1:
+                hops = {p: len(Path(os.path.relpath(p, folder or ".")).parts) for p in paths}
+                nearest = min(hops.values())
+                paths = [p for p in paths if hops[p] == nearest]
             if len(paths) == 1:
-                updates.append((paths[0], int(r["rowid"])))
+                return paths[0], "resolved", []
+            return None, "ambiguous" if paths else "unresolved", paths
+
+        rows = self.db.execute("SELECT rowid, * FROM links")
+        updates = []
+        for r in rows:
+            path, status, candidates = resolve(
+                posixpath_dirname(r["src_path"]), r["target"], r["link_kind"]
+            )
+            values = (path, status, json.dumps(candidates))
+            if values != (r["target_resolved_path"], r["status"], r["candidates_json"]):
+                updates.append((*values, r["rowid"]))
         if updates:
             with self.db.tx() as c:
                 c.executemany(
-                    "UPDATE links SET target_resolved_path=? WHERE rowid=?",
+                    "UPDATE links SET target_resolved_path=?, status=?, candidates_json=? WHERE rowid=?",
                     updates,
-                )
-
-    def _reresolve_links_for_target(self, rel: str) -> None:
-        note = self.db.get_note(rel)
-        if note is None:
-            return
-        candidates = [note["title_lower"], note["stem_lower"]]
-        candidates = [c for c in candidates if c]
-        if not candidates:
-            return
-        with self.db.tx() as c:
-            for low in candidates:
-                c.execute(
-                    """
-                    UPDATE links
-                       SET target_resolved_path = ?
-                     WHERE link_kind IN ('wiki','embed')
-                       AND target_class = 'vault'
-                       AND target_resolved_path IS NULL
-                       AND target_lower = ?
-                    """,
-                    (rel, low),
                 )
 
 

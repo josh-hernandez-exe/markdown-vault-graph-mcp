@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..regex_lab import EMBED_RE, MDIMAGE_RE
+from ..safety import is_inside_allowed_roots
 
 _HAS_PILLOW: bool | None = None
 
@@ -72,14 +73,14 @@ def extract_image_refs(
         if "://" in raw or raw.startswith("mailto:"):
             continue
         path = _resolve(raw, src_dir_vault_rel=src_dir_vault_rel, vault_root=vault_root)
-        if path is None:
+        if path is None or not is_inside_allowed_roots(path, [vault_root]):
             continue
         # If the raw target has no directory component and an attachment
         # folder is configured, also try inside it.
         if not path.exists() and attachment_folder and "/" not in raw and "\\" not in raw:
             alt = vault_root / attachment_folder / raw
-            if alt.exists():
-                path = alt
+            if is_inside_allowed_roots(alt, [vault_root]) and alt.is_file():
+                path = alt.resolve()
 
         ext = path.suffix.lower()
         if ext not in _IMAGE_EXTS:

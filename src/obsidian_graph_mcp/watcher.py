@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -43,16 +44,26 @@ class _Debounced(FileSystemEventHandler):
             except Exception:
                 logger.exception("watcher callback failed for %s", p)
         with self._lock:
+            self._timer = None
             if self._pending:
                 self._schedule()
 
-    def _queue(self, path: str) -> None:
-        p = Path(path)
-        if p.suffix.lower() != ".md":
+    def close(self) -> None:
+        with self._lock:
+            self._pending.clear()
+            timer = self._timer
+            if timer:
+                timer.cancel()
+        if timer:
+            timer.join()
+
+    def _queue(self, path: str | bytes) -> None:
+        p = Path(os.fsdecode(path))
+        if p.suffix.lower() not in {".md", ".markdown"}:
             return
         with self._lock:
             self._pending[p] = time.time()
-        self._schedule()
+            self._schedule()
 
     def on_created(self, event: FileSystemEvent) -> None:
         if not event.is_directory:
@@ -88,3 +99,4 @@ class VaultWatcher:
     def stop(self) -> None:
         self._observer.stop()
         self._observer.join(timeout=5)
+        self._handler.close()

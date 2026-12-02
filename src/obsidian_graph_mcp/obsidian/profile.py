@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..safety import is_inside_allowed_roots
+
 
 @dataclass
 class ObsidianProfile:
@@ -22,7 +24,7 @@ class ObsidianProfile:
 
 
 def _read_json(path: Path) -> Any | None:
-    if not path.is_file():
+    if not is_inside_allowed_roots(path, [path.parent]) or not path.is_file():
         return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -35,7 +37,7 @@ def load_profile(vault_root: Path, obsidian_dir: str = ".obsidian") -> ObsidianP
     if not obsidian_dir:
         return ObsidianProfile()
     profile = vault_root / obsidian_dir
-    if not profile.is_dir():
+    if not is_inside_allowed_roots(profile, [vault_root]) or not profile.is_dir():
         return ObsidianProfile()
 
     p = ObsidianProfile(profile_dir=profile)

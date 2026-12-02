@@ -29,7 +29,7 @@ _WL_CLOSE = r"\]\]"
 
 # TARGET: 1+ chars that are NOT ``]``, ``|`` or ``#``. First char must be
 # non-whitespace so ``[[ ]]`` does not match. Lazy quantifier on the tail.
-_WL_TARGET = r"([^\]|#\s][^\]|#]*?)"
+_WL_TARGET = r"((?:[^\][|#\s][^\][|#\n]*?|(?=#)))"
 
 # Optional HEADING: ``#`` then anything except ``]`` or ``|``.
 _WL_HEADING = r"(?:#([^\]|]+?))?"
@@ -83,7 +83,7 @@ _MD_OPEN_PAREN = r"\("
 _MD_CLOSE_PAREN = r"\)"
 
 # TARGET: 1+ chars not ``)`` not whitespace not ``#``.
-_MD_TARGET = r"([^)\s#]+)"
+_MD_TARGET = r"(<[^>\n]+>|[^)\s#]+)"
 _MD_HEADING = r"(?:#([^)\s]+))?"
 
 
@@ -201,3 +201,9 @@ LATEX_BLOCK_RE = build_latex_block()
 
 # Single trivial pattern: documented here, no builder ceremony.
 H1_RE = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
+
+# Inline code spans close at a backtick run of exactly the opening length.
+BACKTICKS_RE = re.compile(r"`+")
+# Blank lines terminate Markdown paragraphs (and any unmatched inline delimiter).
+PARAGRAPH_BREAK_RE = re.compile(r"\n[ \t]*\n")
+COMMENT_RE = re.compile(r"<!--.*?(?:-->|\Z)|%%.*?(?:%%|\Z)", re.DOTALL)

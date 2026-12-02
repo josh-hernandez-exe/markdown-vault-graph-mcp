@@ -125,3 +125,17 @@ def test_latex_extract_block_and_inline():
     kinds = [b.kind for b in blocks]
     assert "block" in kinds
     assert "inline" in kinds
+
+
+def test_positions_and_masking_with_frontmatter():
+    note = parse_note("\ufeff---\ndate: 2026-03-01\n---\n# Garden\n\n"
+                      "    [[indented]]\n\n~~~md\n[[fenced]]\n~~~\n"
+                      "``literal ` [[inline]]`` <!-- [[hidden]] --> [[#Harvest]] [[Basil]]", stem="Garden")
+    assert note.frontmatter["date"] == "2026-03-01"
+    assert [(w.target, w.heading, w.line) for w in extract_wikilinks(note.body_no_code)] == [
+        ("", "Harvest", 11), ("Basil", None, 11)]
+    link, = extract_mdlinks("[seed list](<garden/Seed List.md#Herbs>)")
+    assert (link.raw_target, link.heading) == ("garden/Seed List.md", "Herbs")
+    math = parse_note("[[#Harvest]]\n$$\n[[formula]] #symbol\n$$\n[[Basil]] #herbs", stem="Garden")
+    assert math.tags == ["herbs"]
+    assert [w.target for w in extract_wikilinks(math.link_text)] == ["", "Basil"]

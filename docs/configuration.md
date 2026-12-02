@@ -1,6 +1,6 @@
 # Configuration
 
-Three layers, last wins:
+Four layers, last wins:
 
 1. Built-in defaults (`src/obsidian_graph_mcp/resources/default_config.toml`).
 2. User TOML — `obsidian-graph-mcp.toml` at the vault root, or `--config PATH`.
@@ -10,17 +10,26 @@ Three layers, last wins:
 ## `obsidian-graph-mcp.toml`
 
 ```toml
+profile = "auto"           # auto | plain | obsidian | docs | zettelkasten
+
 [vault]
 root = "."
 obsidian_dir = ".obsidian"
 extra_roots = []          # extra filesystem roots that may be read
 
 [index]
-db_path = ""              # empty = platformdirs default
+db_path = ""              # per-user cache / hash(resolved vault root) / index.sqlite3
+max_file_bytes = 5000000  # oversized and binary notes are skipped
+
+[dates]
+filename_format = "%Y-%m-%d" # Python strptime, matched against the whole stem
+path_glob = "*"              # e.g. "journal/*" to scope filename dates
+frontmatter_key = "date"     # an ISO calendar date (string or YAML date)
 
 [exclude]
-prefixes = [".trash/", ".git/", ".github/", ".vscode/", "node_modules/", ".venv/", "venv/", "__pycache__/"]
-globs    = ["*.excalidraw.md"]
+# Lists replace the built-in lists. Examples:
+prefixes = [".trash/", ".git/", ".github/", ".vscode/", "node_modules/", ".venv/", "templates/"]
+globs    = ["*.excalidraw.md", "*/attachments/*"]
 files    = [".env", ".env.example"]
 
 [features]
@@ -55,8 +64,29 @@ fetch_user_agent   = "obsidian-graph-mcp/0.1"
 | `OBSIDIAN_GRAPH_ALLOW_URL_FETCH`   | Enable the optional `fetch_url_*` tools. |
 | `OBSIDIAN_GRAPH_LOG_LEVEL`         | `DEBUG`/`INFO`/`WARNING`/`ERROR`.        |
 
-## Auto-detection
+## Roots and profiles
 
-If `[vault] root` is `"."` and the cwd isn't a vault, the loader walks upward
-looking for an Obsidian profile directory (`.obsidian` by default) and uses
-the first match.
+`--vault` wins over `OBSIDIAN_GRAPH_VAULT_ROOT`; either selects where to look
+for configuration. Without either, the nearest ancestor with the project TOML,
+`.obsidian/` or `.git` marks the root (otherwise cwd). `--config` selects a
+specific file; relative paths inside it are relative to that file.
+
+| Profile | Selection and defaults |
+|---|---|
+| `plain` | Fallback. `.md` and `.markdown`, regular links and wikilinks; set `parse_wikilinks=false` for Markdown only. |
+| `obsidian` | Detected by the configured `.obsidian/` directory. Reads plugin/attachment settings and excludes template and attachment folders. |
+| `docs` | Detected by `mkdocs.yml` or `docusaurus.config.*`. Markdown links only by default; folder links try `index.md` then `README.md`. |
+| `zettelkasten` | Explicit. A filename like `202401011200 Herb.md` also resolves via `202401011200`. |
+
+Explicit profile and feature settings override detection and profile defaults.
+For journal names such as `2026-03(Mar)-01(Sun).md`, use
+`filename_format = "%Y-%m(%b)-%d(%a)"`; month/day names follow the host locale.
+Prefixes are vault-relative; globs use Python `fnmatch`, **not** `.gitignore`
+semantics. See the [shipped defaults](../src/obsidian_graph_mcp/resources/default_config.toml)
+for the complete exclude list. Re-run `serve` after changing config. Turning
+off diagram, equation or image extraction also removes its old indexed results
+on the next reconciliation.
+
+If the notes root contains the user cache itself, the default index path is
+refused rather than writing into the vault. Set `--db` to a separate local
+directory in that case.
