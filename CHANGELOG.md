@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `invalid_arguments` errors. CLI: `search --sections`.
 - Server instructions, and a `[server] tools` / `OBSIDIAN_GRAPH_TOOLS`
   allow-list for the registered tools.
+- Synthetic retrieval evaluation (`scripts/eval_retrieval.py`) with thresholds
+  fixed before measurement.
 - Added Python 3.14 to the required CI matrix without raising the 3.11 floor;
   added isolated wheel tests, dependency-bounds checks and non-blocking
   3.15/latest-stable canaries. `doctor --json` checks SQLite's version and JSON support.
