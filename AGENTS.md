@@ -65,4 +65,4 @@ python scripts/check_public_tree.py --dist dist --history
 The public-tree command is a local preflight, not a rights review or a
 comprehensive secret scan. Review its limitations and manually inspect the
 source, Git history and built artifacts before any release. See
-[contributing](CONTRIBUTING.md) and [handoff status](handoff.json).
+[contributing](CONTRIBUTING.md) and the [validation report](docs/validation.md).

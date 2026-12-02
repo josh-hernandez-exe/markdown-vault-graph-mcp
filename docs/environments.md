@@ -5,7 +5,7 @@ Required CPython: 3.11, 3.12, 3.13, 3.14
 These are **CI targets**, not a claim that every OS has passed. CI runs the
 locked suite and the same built wheel on Ubuntu, Windows and macOS. CPython
 3.15 and the latest stable 3.x are experimental on Linux. See the [validation
-handoff](../handoff.json) for actual results and the [support decision](decisions/0001-python-support.md)
+report](validation.md) for actual results and the [support decision](decisions/0001-python-support.md)
 for promotion criteria. PyPy, free-threaded and 32-bit builds: **NOT TESTED**.
 
 ## If your system Python is older

@@ -41,8 +41,8 @@ source, migration notes, logs or credentials.
 >    mode and a drift test for classifiers, CI, development pin and docs.
 > 6. Document separate native and legacy VS Code configs, installation outside
 >    the vault, a reversible migration/parity check, and how to verify one
->    actual tool call. Produce `handoff.json` with commands, measured results,
->    limitations, and `NOT TESTED` for unexercised clients/platforms.
+>    actual tool call. Produce `docs/validation.md` with commands, measured
+>    results, limitations, and `NOT TESTED` for unexercised clients/platforms.
 > 7. Check the worktree and built artifacts for private references using an
 >    external denylist; keep private migration details entirely out of the
 >    repo. Stop for human rights, identity and release review. Do not push,

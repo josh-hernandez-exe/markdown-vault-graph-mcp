@@ -42,4 +42,4 @@ trusted inputs and destinations; do not treat it as a safe URL proxy.
   history-forensics tool or publication-rights check. Human review is required.
 
 See the [tool reference](tools-reference.md) for per-tool read limits and the
-[public handoff](../handoff.json) for what has and has not been tested.
+[validation report](validation.md) for what has and has not been tested.

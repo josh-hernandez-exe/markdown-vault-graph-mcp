@@ -115,5 +115,5 @@ client. No private migration paths belong in this repository.
 [Verified versions and limitations](docs/verified-facts.md) ·
 [Reusable public builder prompt](docs/public-builder-prompt.md) ·
 [Agent instructions](AGENTS.md) ·
-[Validation handoff](handoff.json) · [Contributing](CONTRIBUTING.md) ·
+[Validation report](docs/validation.md) · [Contributing](CONTRIBUTING.md) ·
 [MIT license](LICENSE)

@@ -60,5 +60,5 @@ distribution and console command are still `obsidian-graph-mcp`. Existing
   events, not directory-only moves; restart or reconcile after a folder reorganization.
 - Tool hints are descriptions, not access control. The local preflight is not a
   forensic review of past Git blobs or evidence of publication rights.
-- [handoff.json](../handoff.json) distinguishes protocol tests from interactive
+- The [validation report](validation.md) distinguishes protocol tests from interactive
   client acceptance. Never infer desktop compatibility from a Linux CI run.
