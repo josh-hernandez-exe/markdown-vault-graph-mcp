@@ -22,6 +22,7 @@ from .parsers.latex import extract_latex
 from .parsers.mdlink import MdLink, classify_mdlink, extract_mdlinks
 from .parsers.mermaid import extract_mermaid
 from .parsers.note import parse_note
+from .parsers.sections import split_sections
 from .parsers.wikilink import extract_wikilinks
 from .safety import is_inside_allowed_roots
 
@@ -165,6 +166,7 @@ class Indexer:
             aliases=aliases,
         )
         self.db.replace_tags(rel, parsed.tags)
+        self.db.replace_sections(rel, parsed.title, split_sections(parsed))
 
         # Links
         link_rows: list[dict[str, Any]] = []

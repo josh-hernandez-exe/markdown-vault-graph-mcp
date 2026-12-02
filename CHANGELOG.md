@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Renamed the Python package to `markdown_vault_graph_mcp`. Existing
   `obsidian_graph_mcp` imports, the `obsidian-graph-mcp` distribution and
   command, and existing workspace registrations continue to work.
+- Index schema 4 adds heading sections; the first start after upgrading
+  rebuilds the index automatically. Full-text rows are now keyed by note and
+  section id, so re-indexing a note no longer scans the whole full-text table;
+  a synthetic 10,000-note cold index took about half as long.
 
 ### Added
 

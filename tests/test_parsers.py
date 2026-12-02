@@ -139,3 +139,39 @@ def test_positions_and_masking_with_frontmatter():
     math = parse_note("[[#Harvest]]\n$$\n[[formula]] #symbol\n$$\n[[Basil]] #herbs", stem="Garden")
     assert math.tags == ["herbs"]
     assert [w.target for w in extract_wikilinks(math.link_text)] == ["", "Basil"]
+
+
+def _sections(text):
+    from markdown_vault_graph_mcp.parsers.sections import split_sections
+
+    parsed = parse_note(text, stem="n")
+    return [
+        (s.heading, s.level, s.heading_path, s.line_start, s.line_end)
+        for s in split_sections(parsed)
+    ]
+
+
+def test_sections_follow_source_lines_and_heading_paths():
+    text = "---\ntitle: Plot\n---\nIntro\n\n# Soil\nLoam\n### Deep\nClay\n## Water\nDaily\n"
+    assert _sections(text) == [
+        (None, 0, (), 4, 4),
+        ("Soil", 1, ("Soil",), 6, 7),
+        ("Deep", 3, ("Soil", "Deep"), 8, 9),
+        ("Water", 2, ("Soil", "Water"), 10, 11),
+    ]
+    assert _sections("Long\nheading\n=====\nbody\n\nSub\n---\nmore") == [
+        ("Long heading", 1, ("Long heading",), 1, 4),
+        ("Sub", 2, ("Long heading", "Sub"), 6, 8),
+    ]
+    assert _sections("# A\nx\n# A\ny") == [("A", 1, ("A",), 1, 2), ("A", 1, ("A",), 3, 4)]
+    assert _sections("plain text") == [(None, 0, (), 1, 1)]
+    assert _sections("---\ntags: [a]\n---\n") == []
+
+
+def test_sections_ignore_headings_in_code_comments_quotes_and_lists():
+    text = "# A\n```\n# fenced\n```\n<!--\n# hidden\n-->\n> # quoted\n- # listed\n    # indented\ntext"
+    assert _sections(text) == [("A", 1, ("A",), 1, 11)]
+    assert _sections("Intro <!-- x\n# hidden\n--> end\n# Real\nbody") == [
+        (None, 0, (), 1, 3),
+        ("Real", 1, ("Real",), 4, 5),
+    ]

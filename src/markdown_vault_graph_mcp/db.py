@@ -17,7 +17,9 @@ from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
-SCHEMA_VERSION = 3
+from .parsers.sections import Section
+
+SCHEMA_VERSION = 4
 
 
 class SearchHit(TypedDict):
@@ -28,6 +30,21 @@ class SearchHit(TypedDict):
     engine: str
 
 
+class SectionHit(TypedDict):
+    path: str
+    title: str
+    ordinal: int
+    heading: str | None
+    heading_path: list[str]
+    line_start: int
+    line_end: int
+    version: str
+    score: float | None
+    snippet: str
+    text: str
+    engine: str
+
+
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
@@ -35,7 +52,8 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 
 CREATE TABLE IF NOT EXISTS notes (
-    path TEXT PRIMARY KEY,
+    id INTEGER PRIMARY KEY,  -- rowid of the matching notes_fts/note_text row
+    path TEXT NOT NULL UNIQUE,
     title TEXT,
     title_lower TEXT,
     stem_lower TEXT,
@@ -120,16 +138,61 @@ CREATE TABLE IF NOT EXISTS image_refs (
     mtime REAL
 );
 CREATE INDEX IF NOT EXISTS image_refs_src_idx ON image_refs(src_path);
+
+CREATE TABLE IF NOT EXISTS sections (
+    id INTEGER PRIMARY KEY,  -- rowid of the matching sections_fts/section_text row
+    path TEXT NOT NULL REFERENCES notes(path) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    heading TEXT,
+    level INTEGER NOT NULL,
+    heading_path_json TEXT NOT NULL,
+    line_start INTEGER NOT NULL,
+    line_end INTEGER NOT NULL,
+    version TEXT NOT NULL,
+    UNIQUE (path, ordinal)
+);
 """
 
 _FTS_SQL = """
 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
-    path UNINDEXED,
     title,
     body,
     tokenize = 'porter unicode61'
 );
+CREATE VIRTUAL TABLE IF NOT EXISTS sections_fts USING fts5(
+    context,
+    body,
+    tokenize = 'porter unicode61'
+);
 """
+
+_FALLBACK_TEXT_SQL = """
+CREATE TABLE IF NOT EXISTS note_text(id INTEGER PRIMARY KEY, title TEXT, body TEXT);
+CREATE TABLE IF NOT EXISTS section_text(id INTEGER PRIMARY KEY, context TEXT, body TEXT);
+"""
+
+
+_FILTERS = """instr(n.path, ?) = 1 AND (? IS NULL OR EXISTS
+    (SELECT 1 FROM tags t WHERE t.path=n.path AND t.tag = ? COLLATE NOCASE))"""
+
+
+def _query_terms(query: str) -> list[str]:
+    if not query.strip() or "\0" in query:
+        raise ValueError("Provide non-empty search text without NUL characters")
+    terms = query.split()
+    if len(terms) > 100 or len(query) > 4096:
+        raise ValueError("Search is limited to 100 terms and 4096 characters")
+    return terms
+
+
+def _filter_params(limit: int, offset: int, path_prefix: str, tag: str | None) -> tuple[Any, ...]:
+    return (
+        path_prefix,
+        tag,
+        tag.lstrip("#") if tag else None,
+        min(max(limit, 1), 200),
+        max(offset, 0),
+    )
 
 
 def has_fts5(conn: sqlite3.Connection) -> bool:
@@ -162,6 +225,7 @@ class VaultDB:
         self._conn.execute("PRAGMA synchronous = NORMAL;")
         self.fts5 = has_fts5(self._conn)
         self._text_table = "notes_fts" if self.fts5 else "note_text"
+        self._section_table = "sections_fts" if self.fts5 else "section_text"
         self._init_schema()
 
     # ------------------------------------------------------------------ #
@@ -213,18 +277,17 @@ class VaultDB:
 
     def _create_tables(self) -> None:
         self._conn.executescript(_SCHEMA_SQL)
-        self._conn.execute(
-            _FTS_SQL
-            if self.fts5
-            else "CREATE TABLE IF NOT EXISTS note_text(path TEXT PRIMARY KEY, title TEXT, body TEXT)"
-        )
+        self._conn.executescript(_FTS_SQL if self.fts5 else _FALLBACK_TEXT_SQL)
 
     def _wipe_and_recreate(self) -> None:
         if self.fts5:
             self._conn.execute("DROP TABLE IF EXISTS notes_fts")
+            self._conn.execute("DROP TABLE IF EXISTS sections_fts")
         self._conn.executescript(
             """
             DROP TABLE IF EXISTS note_text;
+            DROP TABLE IF EXISTS section_text;
+            DROP TABLE IF EXISTS sections;
             DROP TABLE IF EXISTS image_refs;
             DROP TABLE IF EXISTS latex_blocks;
             DROP TABLE IF EXISTS mermaid_blocks;
@@ -282,10 +345,17 @@ class VaultDB:
                 """,
                 (path, title, title_lower, stem_lower, fm_json, mtime, size, parse_error),
             )
-            c.execute(f"DELETE FROM {self._text_table} WHERE path = ?", (path,))
+            # Text rows share notes.id as rowid; deleting by the unindexed path
+            # column would scan the whole full-text table for every note.
             c.execute(
-                f"INSERT INTO {self._text_table}(path, title, body) VALUES(?, ?, ?)",
-                (path, title or "", body),
+                f"DELETE FROM {self._text_table} WHERE rowid = "
+                "(SELECT id FROM notes WHERE path = ?)",
+                (path,),
+            )
+            c.execute(
+                f"INSERT INTO {self._text_table}(rowid, title, body)"
+                " SELECT id, ?, ? FROM notes WHERE path = ?",
+                (title or "", body, path),
             )
             c.execute("DELETE FROM aliases WHERE path=?", (path,))
             c.executemany(
@@ -364,10 +434,56 @@ class VaultDB:
                 list(rows),
             )
 
+    def _delete_section_text(self, c: sqlite3.Connection, path: str) -> None:
+        # Text rows share sections.id as rowid, so this delete is an indexed lookup
+        # rather than a scan of every section in the vault.
+        c.execute(
+            f"DELETE FROM {self._section_table} WHERE rowid IN "
+            "(SELECT id FROM sections WHERE path = ?)",
+            (path,),
+        )
+
+    def replace_sections(self, path: str, title: str | None, sections: Iterable[Section]) -> None:
+        """Store sections; ``context`` (title + heading path) is searchable with the body."""
+        rows = list(sections)
+        with self.tx() as c:
+            self._delete_section_text(c, path)
+            c.execute("DELETE FROM sections WHERE path = ?", (path,))
+            c.executemany(
+                "INSERT INTO sections(path, ordinal, heading, level, heading_path_json,"
+                " line_start, line_end, version) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        path,
+                        s.ordinal,
+                        s.heading,
+                        s.level,
+                        json.dumps(list(s.heading_path), ensure_ascii=False),
+                        s.line_start,
+                        s.line_end,
+                        s.version,
+                    )
+                    for s in rows
+                ],
+            )
+            c.executemany(
+                f"INSERT INTO {self._section_table}(rowid, context, body)"
+                " SELECT id, ?, ? FROM sections WHERE path = ? AND ordinal = ?",
+                [
+                    ("\n".join((title or "", *s.heading_path)), s.text, path, s.ordinal)
+                    for s in rows
+                ],
+            )
+
     def delete_path(self, path: str) -> None:
         with self.tx() as c:
+            self._delete_section_text(c, path)
+            c.execute(
+                f"DELETE FROM {self._text_table} WHERE rowid = "
+                "(SELECT id FROM notes WHERE path = ?)",
+                (path,),
+            )
             c.execute("DELETE FROM notes WHERE path = ?", (path,))
-            c.execute(f"DELETE FROM {self._text_table} WHERE path = ?", (path,))
 
     def set_meta(self, key: str, value: str) -> None:
         with self.tx() as c:
@@ -413,20 +529,9 @@ class VaultDB:
         path_prefix: str = "",
         tag: str | None = None,
     ) -> list[SearchHit]:
-        if not query.strip() or "\0" in query:
-            raise ValueError("Provide non-empty search text without NUL characters")
-        terms = query.split()
-        if len(terms) > 100 or len(query) > 4096:
-            raise ValueError("Search is limited to 100 terms and 4096 characters")
-        filters = """instr(n.path, ?) = 1 AND (? IS NULL OR EXISTS
-            (SELECT 1 FROM tags t WHERE t.path=n.path AND t.tag = ? COLLATE NOCASE))"""
-        params = (
-            path_prefix,
-            tag,
-            tag.lstrip("#") if tag else None,
-            min(max(limit, 1), 200),
-            max(offset, 0),
-        )
+        terms = _query_terms(query)
+        filters = _FILTERS
+        params = _filter_params(limit, offset, path_prefix, tag)
         if not self.fts5:
             if mode == "fts":
                 raise ValueError("FTS5 is unavailable; use simple mode for substring search")
@@ -436,7 +541,7 @@ class VaultDB:
             rows = self.execute(
                 f"""SELECT n.path,n.title,substr(t.body,
                     max(1,instr(lower(t.body),lower(?))-40),160) AS snippet
-                    FROM note_text t JOIN notes n USING(path) WHERE {clauses} AND {filters}
+                    FROM note_text t JOIN notes n ON n.id = t.id WHERE {clauses} AND {filters}
                     ORDER BY n.path LIMIT ? OFFSET ?""",
                 (terms[0], *terms, *params),
             )
@@ -450,25 +555,17 @@ class VaultDB:
                 )
                 for r in rows
             ]
-        # Quote each user term independently; punctuation isn't an FTS operator in simple mode.
-        match = (
-            query if mode == "fts" else " ".join('"' + t.replace('"', '""') + '"' for t in terms)
+        rows = self._fts_rows(
+            f"""SELECT n.path, n.title, bm25(notes_fts) AS score,
+                      snippet(notes_fts, 1, '<mark>', '</mark>', '…', 12) AS snippet
+                 FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid
+                WHERE notes_fts MATCH ? AND {filters}
+                ORDER BY score, n.path LIMIT ? OFFSET ?""",
+            query,
+            terms,
+            mode,
+            params,
         )
-        try:
-            rows = self.execute(
-                f"""SELECT n.path, n.title, bm25(notes_fts) AS score,
-                          snippet(notes_fts, 2, '<mark>', '</mark>', '…', 12) AS snippet
-                     FROM notes_fts JOIN notes n ON n.path=notes_fts.path
-                    WHERE notes_fts MATCH ? AND {filters}
-                    ORDER BY score, n.path LIMIT ? OFFSET ?""",
-                (match, *params),
-            )
-        except sqlite3.OperationalError as exc:
-            if mode != "fts" or not str(exc).startswith(
-                ("fts5:", "unterminated string", "no such column:")
-            ):
-                raise
-            raise ValueError(f"Invalid FTS5 query: {exc}") from exc
         return [
             SearchHit(
                 path=r["path"],
@@ -480,6 +577,93 @@ class VaultDB:
             for r in rows
         ]
 
+    def search_sections(
+        self,
+        query: str,
+        limit: int = 10,
+        offset: int = 0,
+        mode: Literal["simple", "fts"] = "simple",
+        path_prefix: str = "",
+        tag: str | None = None,
+    ) -> list[SectionHit]:
+        """Rank heading-delimited sections; each hit carries its full section text."""
+        terms = _query_terms(query)
+        params = _filter_params(limit, offset, path_prefix, tag)
+        columns = """s.path, n.title, s.ordinal, s.heading, s.heading_path_json,
+                     s.line_start, s.line_end, s.version"""
+        join = "JOIN notes n ON n.path = s.path"
+        if not self.fts5:
+            if mode == "fts":
+                raise ValueError("FTS5 is unavailable; use simple mode for substring search")
+            clauses = " AND ".join(
+                "instr(lower(t.context || ' ' || t.body), lower(?)) > 0" for _ in terms
+            )
+            rows = self.execute(
+                f"""SELECT {columns}, NULL AS score, t.body AS text,
+                           substr(t.body, max(1, instr(lower(t.body), lower(?)) - 40), 160)
+                           AS snippet
+                      FROM section_text t JOIN sections s ON s.id = t.id {join}
+                     WHERE {clauses} AND {_FILTERS}
+                     ORDER BY s.path, s.ordinal LIMIT ? OFFSET ?""",
+                (terms[0], *terms, *params),
+            )
+            engine = "substring"
+        else:
+            rows = self._fts_rows(
+                f"""SELECT {columns}, bm25(sections_fts, 2.0, 1.0) AS score,
+                           sections_fts.body AS text,
+                           snippet(sections_fts, 1, '<mark>', '</mark>', '…', 12) AS snippet
+                      FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid {join}
+                     WHERE sections_fts MATCH ? AND {_FILTERS}
+                     ORDER BY score, s.path, s.ordinal LIMIT ? OFFSET ?""",
+                query,
+                terms,
+                mode,
+                params,
+            )
+            engine = "fts5"
+        return [
+            SectionHit(
+                path=r["path"],
+                title=r["title"],
+                ordinal=r["ordinal"],
+                heading=r["heading"],
+                heading_path=json.loads(r["heading_path_json"]),
+                line_start=r["line_start"],
+                line_end=r["line_end"],
+                version=r["version"],
+                score=r["score"],
+                snippet=r["snippet"],
+                text=r["text"],
+                engine=engine,
+            )
+            for r in rows
+        ]
+
+    def note_sections(self, path: str) -> list[sqlite3.Row]:
+        return self.execute("SELECT * FROM sections WHERE path = ? ORDER BY ordinal", (path,))
+
+    def _fts_rows(
+        self,
+        sql: str,
+        query: str,
+        terms: list[str],
+        mode: Literal["simple", "fts"],
+        params: tuple[Any, ...],
+    ) -> list[sqlite3.Row]:
+        # Quote each user term independently; punctuation isn't an FTS operator in simple mode.
+        match = (
+            query if mode == "fts" else " ".join('"' + t.replace('"', '""') + '"' for t in terms)
+        )
+        try:
+            return self.execute(sql, (match, *params))
+        except sqlite3.OperationalError as exc:
+            if mode != "fts" or not str(exc).startswith(
+                ("fts5:", "unterminated string", "no such column:")
+            ):
+                raise
+            raise ValueError(f"Invalid FTS5 query: {exc}") from exc
+
     def stats(self) -> dict[str, Any]:
         def one(sql: str) -> int:
             return int(self.execute(sql)[0][0])
@@ -488,6 +672,7 @@ class VaultDB:
             "schema_version": SCHEMA_VERSION,
             "search_engine": "fts5" if self.fts5 else "substring",
             "notes": one("SELECT COUNT(*) FROM notes"),
+            "sections": one("SELECT COUNT(*) FROM sections"),
             "links": one("SELECT COUNT(*) FROM links"),
             "tags": one("SELECT COUNT(*) FROM tags"),
             "mermaid_blocks": one("SELECT COUNT(*) FROM mermaid_blocks"),

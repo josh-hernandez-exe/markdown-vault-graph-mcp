@@ -11,6 +11,23 @@
 - YAML dates become ISO strings; malformed metadata and invalid UTF-8 are
   reported in index status without dropping otherwise readable notes.
 
+## Sections (`parsers/sections.py`)
+
+- The note parser's CommonMark block tokens (one parse per note) locate
+  top-level ATX and setext headings. A heading whose lines are masked as code
+  or a comment does not start a section;
+  headings nested in block quotes or list items stay in their section.
+- Each section runs to the next heading of any level. Text before the first
+  heading becomes a preamble section with no heading. Blank-only sections are
+  dropped; leading and trailing blank lines are trimmed from the line range.
+- Heading text is whitespace-normalized, so multi-line setext headings become
+  one line. `heading_path` is built from a stack of enclosing levels and
+  tolerates skipped levels (`#` then `###`).
+- Line numbers are 1-based and count frontmatter, because the note parser keeps
+  frontmatter lines as blank lines. Files are read with BOM removal and CRLF/CR
+  normalized to LF, both at indexing and in `read_section`.
+- `version` is the first 16 hex digits of SHA-256 over the section text.
+
 ## Wikilinks (`parsers/wikilink.py`)
 
 Recognises `[[Page]]`, `[[Page#heading]]`, `[[Page|Display]]`, and the embed

@@ -9,6 +9,7 @@ from typing import Any
 
 import frontmatter
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 from ..regex_lab import (
     BACKTICKS_RE,
@@ -34,20 +35,22 @@ class ParsedNote:
     body_no_code: str = ""
     link_text: str = ""
     parse_error: str | None = None
+    # CommonMark block tokens of ``body``; shared so sections need no second parse.
+    tokens: list[Token] = field(default_factory=list, repr=False, compare=False)
 
 
 def _mask(value: str) -> str:
     return "".join("\n" if c == "\n" else " " for c in value)
 
 
-def _strip_code(body: str) -> str:
+def _strip_code(body: str, tokens: list[Token]) -> str:
     """Remove fenced code blocks for tag/link extraction.
 
     Returns the body with fence regions replaced by blank lines of equivalent
     length, preserving line numbers for downstream parsers.
     """
     lines = body.splitlines(keepends=True)
-    for token in _MARKDOWN.parse(body):
+    for token in tokens:
         if token.map and token.type in {"fence", "code_block"}:
             start, end = token.map
             lines[start:end] = [_mask(line) for line in lines[start:end]]
@@ -98,7 +101,8 @@ def parse_note(text: str, *, stem: str) -> ParsedNote:
             fm = json.loads(json.dumps(metadata or {}, default=_yaml_scalar, allow_nan=False))
         except Exception as exc:  # Handlers raise format-specific parse errors.
             error = f"frontmatter: {exc}"
-    body_no_code = _strip_code(body)
+    tokens = _MARKDOWN.parse(body)
+    body_no_code = _strip_code(body, tokens)
 
     # Title: explicit frontmatter "title" wins; else first H1; else stem.
     title: str | None = None
@@ -136,4 +140,5 @@ def parse_note(text: str, *, stem: str) -> ParsedNote:
         body_no_code=body_no_code,
         link_text=link_text,
         parse_error=error,
+        tokens=tokens,
     )
