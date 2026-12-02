@@ -27,7 +27,9 @@ Recorded 2026-12-02 for the section-retrieval and token-economics change
 | Wheel install | PASS on all five Linux interpreters: fresh bare wheel, canonical and compatibility imports, schemas from both `python -m` entry points identical to the snapshot, `doctor --json`, SDK stdio discovery and synthetic search |
 | Below the floor | 3.10.22 wheel install refused with a `Python>=3.11` diagnostic |
 | Local matrix runner | PASS: full run. A quick run with managed Python disabled reported 3.11 PASS and 3.14 `NOT TESTED` with a reason and exit 2 |
-| CI workflow | Unchanged in this revision; actionlint passed on the previous revision and was not re-run. Hosted execution and issue reporting `NOT TESTED` |
+| CI workflow | Unchanged in this revision; actionlint passed on the previous revision and was not re-run |
+| Hosted CI | PASS: [run 46970022076](https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp/actions/runs/46970022076) for `5e12f50`: build and all 15 Required cells. Each ran the test suite; locked cells also ran the bare-wheel smoke test; Ubuntu 3.11 locked ran ruff and mypy. The canary reporter updated [issue 1](https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp/issues/1) |
+| Hosted canaries (non-blocking) | FAIL during dependency installation, before tests, for 3.15 locked, 3.x locked and 3.x latest; the same steps failed on the previous revision. Likely cause: `pillow==11.3.0` (from `Pillow>=10,<12` in the `images` and `dev` extras) has no Python 3.15 wheel. A local `--no-build` sync on 3.15 confirmed the missing wheel; a local source build succeeded. The hosted log was not read, so the exact error is unconfirmed |
 | Merge rules | `NOT TESTED`; the maintainer must require the Required checks on GitHub |
 | Ruff | PASS |
 | mypy | PASS |
@@ -73,8 +75,8 @@ came from a noisier run and is superseded by the table above.
 | Whether clients pass `structuredContent`, the text block or `outputSchema` to the model | `NOT TESTED` |
 | Obsidian application | `NOT TESTED` |
 | Other MCP clients | `NOT TESTED` |
-| Windows | `NOT TESTED` |
-| macOS | `NOT TESTED` |
+| Windows | Hosted CI only: `windows-latest`, Python 3.11–3.14, test suite and bare-wheel smoke test PASS (run above). Interactive clients `NOT TESTED` |
+| macOS | Hosted CI only: `macos-latest`, Python 3.11–3.14, test suite and bare-wheel smoke test PASS (run above). Interactive clients `NOT TESTED` |
 | PyPy, free-threaded and 32-bit builds | `NOT TESTED` |
 | Dev container, remote host and winget fallbacks | `NOT TESTED`. Dockerfile selection was checked statically. Post-create sync and Git hook installation passed in a disposable Linux checkout, not a container |
 | Private-vault parity | `NOT TESTED` |
