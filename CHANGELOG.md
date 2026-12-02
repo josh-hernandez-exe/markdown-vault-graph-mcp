@@ -11,15 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Moved the stdio server/client to MCP SDK v2; added native VS Code Copilot
   registration, tool annotations, and structured domain errors.
-- Minimum Python is now 3.11 (was 3.10). The package and executable names are
-  unchanged. `uv.lock` records the development environment.
+- Minimum Python is now 3.11 (was 3.10). `uv.lock` records the development environment.
 - Default indexes are per vault in the user cache. Warm starts reconcile
   mtime/size; schema or effective configuration changes trigger reindexing.
 - Natural text is now the default search mode. Pass `mode="fts"` (CLI:
   `--mode fts`) for FTS5 operators. Note reads are paged and limited to Markdown.
 - Added configurable journal dates, profiles, property/tag discovery and
   explicit ambiguous link results. Non-code links retain source line numbers.
-- Updated docs for the renamed repository and retained legacy package/CLI name.
+- Renamed the Python package to `markdown_vault_graph_mcp`. Existing
+  `obsidian_graph_mcp` imports, the `obsidian-graph-mcp` distribution and
+  command, and existing workspace registrations continue to work.
 
 ### Added
 

@@ -16,7 +16,7 @@ from mcp import Client, StdioServerParameters
 async def run(vault: Path) -> None:
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "obsidian_graph_mcp", "--vault", str(vault), "serve"],
+        args=["-m", "markdown_vault_graph_mcp", "--vault", str(vault), "serve"],
     )
     async with Client(params) as session:
         tools = await session.list_tools()

@@ -51,6 +51,6 @@ are always recorded when the file is readable.
 
 ## Regex authoring
 
-See [`../src/obsidian_graph_mcp/regex_lab.py`](../src/obsidian_graph_mcp/regex_lab.py). Every non-trivial regex is built from named atomic
+See [`../src/markdown_vault_graph_mcp/regex_lab.py`](../src/markdown_vault_graph_mcp/regex_lab.py). Every non-trivial regex is built from named atomic
 fragments and emits a `DEBUG`-level log line per composition step, each of
 which is a copy-pasteable regex.

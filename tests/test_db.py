@@ -1,7 +1,7 @@
 import pytest
 
-from obsidian_graph_mcp import db as database
-from obsidian_graph_mcp.db import SCHEMA_VERSION, VaultDB
+from markdown_vault_graph_mcp import db as database
+from markdown_vault_graph_mcp.db import SCHEMA_VERSION, VaultDB
 
 
 def test_schema_and_round_trip(tmp_path):

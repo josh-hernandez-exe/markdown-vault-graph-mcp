@@ -1,10 +1,10 @@
 
-from obsidian_graph_mcp.parsers.latex import extract_latex
-from obsidian_graph_mcp.parsers.mdlink import classify_mdlink, extract_mdlinks
-from obsidian_graph_mcp.parsers.mermaid import extract_mermaid
-from obsidian_graph_mcp.parsers.note import parse_note
-from obsidian_graph_mcp.parsers.wikilink import extract_wikilinks
-from obsidian_graph_mcp.regex_lab import (
+from markdown_vault_graph_mcp.parsers.latex import extract_latex
+from markdown_vault_graph_mcp.parsers.mdlink import classify_mdlink, extract_mdlinks
+from markdown_vault_graph_mcp.parsers.mermaid import extract_mermaid
+from markdown_vault_graph_mcp.parsers.note import parse_note
+from markdown_vault_graph_mcp.parsers.wikilink import extract_wikilinks
+from markdown_vault_graph_mcp.regex_lab import (
     EMBED_RE,
     FENCED_CODE_RE,
     INLINE_TAG_RE,

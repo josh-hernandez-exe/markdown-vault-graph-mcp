@@ -4,7 +4,9 @@ Ask “which notes link to the planting guide?”, “where did I mention seed t
 or “which journal entries are dated this week?” in VS Code. This local stdio
 [MCP](https://modelcontextprotocol.io/) server indexes Markdown into SQLite
 FTS5 and a link graph. Obsidian is optional. The installed command is still
-`obsidian-graph-mcp`.
+`obsidian-graph-mcp`. For Python imports and `python -m` invocations, use
+`markdown_vault_graph_mcp`. The former `obsidian_graph_mcp` namespace remains
+available for existing integrations.
 
 ## Quick start
 

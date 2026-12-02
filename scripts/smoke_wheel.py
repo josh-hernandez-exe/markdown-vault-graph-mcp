@@ -6,12 +6,17 @@ import shutil
 import subprocess
 import sysconfig
 import tempfile
+from importlib import import_module
 from pathlib import Path
 
 from mcp import Client, StdioServerParameters
 
 
 async def main() -> None:
+    for suffix in ("", ".config", ".parsers.note"):
+        assert import_module(f"obsidian_graph_mcp{suffix}") is import_module(
+            f"markdown_vault_graph_mcp{suffix}"
+        )
     command = shutil.which("obsidian-graph-mcp", path=sysconfig.get_path("scripts"))
     if not command:
         raise RuntimeError("The installed wheel did not provide its entry point")

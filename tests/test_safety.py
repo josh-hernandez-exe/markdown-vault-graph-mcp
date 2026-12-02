@@ -1,4 +1,4 @@
-from obsidian_graph_mcp.safety import is_inside_allowed_roots
+from markdown_vault_graph_mcp.safety import is_inside_allowed_roots
 
 
 def test_inside_root(tmp_path):

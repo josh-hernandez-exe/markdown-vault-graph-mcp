@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from obsidian_graph_mcp.config import Config, IndexSection, VaultSection
-from obsidian_graph_mcp.db import VaultDB
-from obsidian_graph_mcp.indexer import Indexer
+from markdown_vault_graph_mcp.config import Config, IndexSection, VaultSection
+from markdown_vault_graph_mcp.db import VaultDB
+from markdown_vault_graph_mcp.indexer import Indexer
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

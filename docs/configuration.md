@@ -2,7 +2,7 @@
 
 Four layers, last wins:
 
-1. Built-in defaults (`src/obsidian_graph_mcp/resources/default_config.toml`).
+1. Built-in defaults (`src/markdown_vault_graph_mcp/resources/default_config.toml`).
 2. User TOML — `obsidian-graph-mcp.toml` at the vault root, or `--config PATH`.
 3. Environment variables prefixed `OBSIDIAN_GRAPH_`.
 4. CLI flags (`--vault`, `--db`, `--config`).
@@ -82,7 +82,7 @@ Explicit profile and feature settings override detection and profile defaults.
 For journal names such as `2026-03(Mar)-01(Sun).md`, use
 `filename_format = "%Y-%m(%b)-%d(%a)"`; month/day names follow the host locale.
 Prefixes are vault-relative; globs use Python `fnmatch`, **not** `.gitignore`
-semantics. See the [shipped defaults](../src/obsidian_graph_mcp/resources/default_config.toml)
+semantics. See the [shipped defaults](../src/markdown_vault_graph_mcp/resources/default_config.toml)
 for the complete exclude list. Re-run `serve` after changing config. Turning
 off diagram, equation or image extraction also removes its old indexed results
 on the next reconciliation.

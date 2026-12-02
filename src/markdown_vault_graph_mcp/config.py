@@ -113,7 +113,7 @@ class Config:
 
 def _load_default_toml() -> dict[str, Any]:
     raw = (
-        resources.files("obsidian_graph_mcp.resources")
+        resources.files("markdown_vault_graph_mcp.resources")
         .joinpath("default_config.toml")
         .read_text(encoding="utf-8")
     )

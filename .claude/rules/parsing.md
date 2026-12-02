@@ -1,8 +1,8 @@
 ---
 paths:
-  - "src/obsidian_graph_mcp/parsers/**"
-  - "src/obsidian_graph_mcp/regex_lab.py"
-  - "src/obsidian_graph_mcp/indexer.py"
+  - "src/markdown_vault_graph_mcp/parsers/**"
+  - "src/markdown_vault_graph_mcp/regex_lab.py"
+  - "src/markdown_vault_graph_mcp/indexer.py"
   - "tests/test_parsers.py"
   - "tests/test_indexer.py"
 ---

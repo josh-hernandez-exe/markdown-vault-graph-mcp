@@ -7,9 +7,9 @@ from pathlib import Path
 from statistics import median
 from time import perf_counter
 
-from obsidian_graph_mcp.config import load_config
-from obsidian_graph_mcp.db import VaultDB
-from obsidian_graph_mcp.indexer import Indexer
+from markdown_vault_graph_mcp.config import load_config
+from markdown_vault_graph_mcp.db import VaultDB
+from markdown_vault_graph_mcp.indexer import Indexer
 
 
 def main() -> None:

@@ -1,5 +1,5 @@
 ---
-applyTo: "src/obsidian_graph_mcp/safety.py,src/obsidian_graph_mcp/server.py,src/obsidian_graph_mcp/cli.py,src/obsidian_graph_mcp/indexer.py,src/obsidian_graph_mcp/db.py,src/obsidian_graph_mcp/net/**,tests/test_safety.py"
+applyTo: "src/markdown_vault_graph_mcp/safety.py,src/markdown_vault_graph_mcp/server.py,src/markdown_vault_graph_mcp/cli.py,src/markdown_vault_graph_mcp/indexer.py,src/markdown_vault_graph_mcp/db.py,src/markdown_vault_graph_mcp/net/**,tests/test_safety.py"
 ---
 # Security guardrails
 

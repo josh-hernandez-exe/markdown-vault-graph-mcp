@@ -6,10 +6,9 @@ and `.claude/CLAUDE.md` are short pointers. Keep detail in `docs/`.
 ## Project
 
 `markdown-vault-graph-mcp` is a local, read-only MCP server for Markdown note
-repositories, including Obsidian vaults. The repository name changed; the
-published Python distribution, import package and CLI remain
-`obsidian-graph-mcp`, `obsidian_graph_mcp` and `obsidian-graph-mcp` for
-compatibility.
+repositories, including Obsidian vaults. Its Python package is
+`markdown_vault_graph_mcp`. The distribution and CLI keep the name
+`obsidian-graph-mcp`; `obsidian_graph_mcp` is a compatibility import.
 
 ## Non-negotiable
 
@@ -57,7 +56,7 @@ compatibility.
 
 ```sh
 uv run ruff check .
-uv run mypy --ignore-missing-imports src/obsidian_graph_mcp
+uv run mypy --ignore-missing-imports src/markdown_vault_graph_mcp
 uv run pytest -q
 uv build
 python scripts/check_public_tree.py --dist dist --history

@@ -4,8 +4,8 @@ import json
 
 from mcp import Client
 
-from obsidian_graph_mcp.config import Config, IndexSection, VaultSection, load_config
-from obsidian_graph_mcp.server import build_server
+from markdown_vault_graph_mcp.config import Config, IndexSection, VaultSection, load_config
+from markdown_vault_graph_mcp.server import build_server
 
 
 def _build(sample_vault, tmp_path):
@@ -31,7 +31,7 @@ def test_build_and_basic_tools(sample_vault, tmp_path):
 
 
 def test_obsidian_profile_detected(sample_vault, tmp_path):
-    from obsidian_graph_mcp.obsidian.profile import load_profile
+    from markdown_vault_graph_mcp.obsidian.profile import load_profile
 
     p = load_profile(sample_vault, ".obsidian")
     assert p.attachment_folder == "images"

@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import re
 
-logger = logging.getLogger("obsidian_graph_mcp.regex_lab")
+logger = logging.getLogger("markdown_vault_graph_mcp.regex_lab")
 
 
 # --------------------------------------------------------------------------- #

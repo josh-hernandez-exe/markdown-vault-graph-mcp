@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from obsidian_graph_mcp.config import load_config
-from obsidian_graph_mcp.db import VaultDB
-from obsidian_graph_mcp.indexer import Indexer
+from markdown_vault_graph_mcp.config import load_config
+from markdown_vault_graph_mcp.db import VaultDB
+from markdown_vault_graph_mcp.indexer import Indexer
 
 
 def test_full_rebuild_counts(indexer: Indexer):
@@ -90,7 +90,7 @@ def test_reconcile_resolution_across_edits(tmp_path):
 
 def test_separate_vaults_and_effective_config(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "obsidian_graph_mcp.config.platformdirs.user_cache_dir", lambda _: str(tmp_path / "cache")
+        "markdown_vault_graph_mcp.config.platformdirs.user_cache_dir", lambda _: str(tmp_path / "cache")
     )
     roots = [tmp_path / name for name in ("herbs", "trees")]
     for root in roots:
@@ -107,7 +107,7 @@ def test_separate_vaults_and_effective_config(tmp_path, monkeypatch):
         changed = Indexer(load_config(vault_root=roots[0]), first)
         assert changed.full_rebuild().upserted == 1
         assert first.stats()["links"] == 0
-    monkeypatch.setattr("obsidian_graph_mcp.config.platformdirs.user_cache_dir", lambda _: str(roots[0] / "cache"))
+    monkeypatch.setattr("markdown_vault_graph_mcp.config.platformdirs.user_cache_dir", lambda _: str(roots[0] / "cache"))
     with pytest.raises(ValueError, match="inside this vault"):
         _ = a.resolved_db_path
     with pytest.raises(ValueError, match="inside this vault"):

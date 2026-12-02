@@ -1,4 +1,4 @@
-"""``python -m obsidian_graph_mcp`` entry point."""
+"""``python -m markdown_vault_graph_mcp`` entry point."""
 from .cli import main
 
 if __name__ == "__main__":

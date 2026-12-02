@@ -1,7 +1,7 @@
 """Verify the regex builders emit monotonically-growing, compilable steps."""
 import re
 
-from obsidian_graph_mcp import regex_lab
+from markdown_vault_graph_mcp import regex_lab
 
 
 def _capture_steps(monkeypatch, name_prefix: str, build_fn) -> list[str]:

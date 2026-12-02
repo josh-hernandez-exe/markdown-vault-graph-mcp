@@ -25,7 +25,7 @@ from .parsers.note import parse_note
 from .parsers.wikilink import extract_wikilinks
 from .safety import is_inside_allowed_roots
 
-logger = logging.getLogger("obsidian_graph_mcp.indexer")
+logger = logging.getLogger("markdown_vault_graph_mcp.indexer")
 
 
 @dataclass

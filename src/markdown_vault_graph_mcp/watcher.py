@@ -11,7 +11,7 @@ from pathlib import Path
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
-logger = logging.getLogger("obsidian_graph_mcp.watcher")
+logger = logging.getLogger("markdown_vault_graph_mcp.watcher")
 
 DEBOUNCE_SEC = 0.5
 

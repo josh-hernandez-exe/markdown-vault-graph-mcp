@@ -18,10 +18,9 @@ from mcp import Client, StdioServerParameters
 FIXTURES = Path(__file__).parent / "fixtures" / "sample_vault"
 
 
-def test_schema_export_without_a_vault(tmp_path):
-    output = subprocess.check_output(
-        [sys.executable, "-m", "obsidian_graph_mcp", "tools"], cwd=tmp_path
-    )
+@pytest.mark.parametrize("module", ["markdown_vault_graph_mcp", "obsidian_graph_mcp"])
+def test_schema_export_without_a_vault(tmp_path, module):
+    output = subprocess.check_output([sys.executable, "-m", module, "tools"], cwd=tmp_path)
     contract = Path(__file__).parents[1] / "docs/tool-schemas.json"
     assert json.loads(output) == json.loads(contract.read_text(encoding="utf-8"))
     assert not list(tmp_path.iterdir())

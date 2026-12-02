@@ -76,7 +76,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11' && matrix.resolution == 'locked'
         run: |
           uv run --no-sync ruff check .
-          uv run --no-sync mypy --ignore-missing-imports src/obsidian_graph_mcp
+          uv run --no-sync mypy --ignore-missing-imports src/markdown_vault_graph_mcp
       - name: Test
         run: uv run --no-sync pytest -q
       - uses: actions/download-artifact@v4

@@ -15,10 +15,10 @@ extras. The new cache does not reuse the old, shared application-data index.
 The first startup creates a fresh index; remove an obsolete cache **only**
 after verifying its location and the replacement.
 
-The repository is `josh-hernandez-exe/markdown-vault-graph-mcp`. The
-distribution/import/command retain the historical names
-`obsidian-graph-mcp` / `obsidian_graph_mcp` / `obsidian-graph-mcp`; only GitHub
-repository paths and repository-facing development labels use the new slug.
+The repository is `josh-hernandez-exe/markdown-vault-graph-mcp`; the Python
+implementation and preferred import are `markdown_vault_graph_mcp`. The
+distribution and console command are still `obsidian-graph-mcp`. Existing
+`obsidian_graph_mcp` imports and `python -m obsidian_graph_mcp` continue to work.
 
 ## Interpreter and installer checks
 

@@ -3,10 +3,10 @@
   "protocol": "2026-07-28",
   "linux_python_versions_tested": ["3.11", "3.12", "3.13", "3.14", "3.15"],
   "latest_validation": {
-    "tests_passed": 46,
+    "tests_passed": 47,
     "locked_linux": ["3.11.2", "3.12.11", "3.13.18", "3.14.10", "3.15.2"],
     "fresh_linux": {"lowest-direct": "PASS: 3.11", "highest": "PASS: 3.14 and 3.15"},
-    "wheel": "PASS on all five Linux interpreters: bare wheel in fresh venv, doctor --json, SDK stdio discovery and search on synthetic notes",
+    "wheel": "PASS on all five Linux interpreters: fresh bare wheel, canonical and compatibility imports, identical schemas from both python -m entry points, doctor --json, SDK stdio discovery and synthetic search",
     "below_floor": "3.10.22 wheel install refused with Python>=3.11 diagnostic",
     "matrix_runner": "PASS: full; quick with managed Python disabled reported 3.11 PASS and 3.14 NOT TESTED with reason and exit 2",
     "workflow": "actionlint PASS; hosted execution and issue reporting NOT TESTED",
@@ -24,9 +24,9 @@
     "command": "uv run --isolated --locked --extra dev python scripts/benchmark.py",
     "environment": "Linux, Python 3.14, SQLite FTS5; local timings, not a performance guarantee",
     "notes": 10000,
-    "cold_seconds": 40.079,
-    "warm_seconds": 1.095,
-    "median_search_ms": 49.222
+    "cold_seconds": 41.29,
+    "warm_seconds": 1.186,
+    "median_search_ms": 35.957
   },
   "validation": {
     "linux_sdk_stdio": "TESTED: native workspace command and arguments, current discovery and classic initialize. All 28 tools called, including default-denied URL fetches.",
@@ -47,7 +47,7 @@
     "uv run pytest -q",
     "python scripts/test_matrix.py",
     "uv run ruff check .",
-    "uv run mypy --ignore-missing-imports src/obsidian_graph_mcp",
+    "uv run mypy --ignore-missing-imports src/markdown_vault_graph_mcp",
     "uv build",
     "python scripts/check_public_tree.py --dist dist"
   ],

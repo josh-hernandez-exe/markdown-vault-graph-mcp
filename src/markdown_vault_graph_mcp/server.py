@@ -24,7 +24,7 @@ from .obsidian.profile import load_profile
 from .safety import assert_inside_allowed_roots
 from .watcher import VaultWatcher
 
-logger = logging.getLogger("obsidian_graph_mcp.server")
+logger = logging.getLogger("markdown_vault_graph_mcp.server")
 
 
 Limit = Annotated[int, Field(ge=1, le=200)]
