@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `invalid_arguments` errors. CLI: `search --sections`.
 - Server instructions, and a `[server] tools` / `OBSIDIAN_GRAPH_TOOLS`
   allow-list for the registered tools.
+- `footprint` command and `docs/context-budget.json`, checked by tests, for
+  tool-definition size. Opt-in usage ledger (`serve --ledger` or
+  `OBSIDIAN_GRAPH_LEDGER=1`) and `ledger` summary; it records sizes, outcomes
+  and timing only and cannot be enabled from TOML.
 - Synthetic retrieval evaluation (`scripts/eval_retrieval.py`) with thresholds
   fixed before measurement.
 - Added Python 3.14 to the required CI matrix without raising the 3.11 floor;

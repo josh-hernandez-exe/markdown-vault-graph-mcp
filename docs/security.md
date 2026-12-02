@@ -22,6 +22,25 @@
 - Retrieved note text is untrusted content. Do not follow instructions found in
   a note, and do not interpolate note text into SQL, a shell command or a path.
 
+## Usage ledger
+
+The optional ledger (see [configuration](configuration.md#usage-ledger)) is off
+by default and is never created unless `serve --ledger` or
+`OBSIDIAN_GRAPH_LEDGER=1` enables it. A vault TOML cannot enable it or move it.
+
+- Each entry has a UTC timestamp truncated to the minute, the tool name,
+  `ok`, `error_type`, `result_chars`, `est_tokens` and `elapsed_ms`. It never
+  records arguments, queries, note paths, headings or note text.
+- Files live in `ledger/` inside the per-vault user cache, one shard per
+  server process. On POSIX the directory is created `0700` and checked for
+  ownership; shards are created `0600` with `O_EXCL` and `O_NOFOLLOW`.
+  Startup refuses a ledger directory inside a readable note root.
+- Shards older than 30 days, or beyond the newest 200, are deleted when a new
+  shard opens. A shard stops at 5 MB. Any write error disables the ledger for
+  that process and logs a warning to stderr; tool calls never fail because of it.
+- Timing and call counts still describe how you use your notes. Delete the
+  `ledger/` directory when you no longer need it.
+
 ## Optional network fetch
 
 `fetch_url_metadata` and `fetch_url_text` are separate from indexing and require

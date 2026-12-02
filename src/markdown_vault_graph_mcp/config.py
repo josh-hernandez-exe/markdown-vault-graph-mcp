@@ -94,21 +94,35 @@ class Config:
     folder_notes: list[str] = field(default_factory=list)
     id_prefix: bool = False
     server: ServerSection = field(default_factory=ServerSection)
+    # Only the CLI or environment can enable the ledger, never a vault TOML.
+    ledger: bool = False
 
     @property
     def allowed_roots(self) -> list[Path]:
         return [self.vault.root, *self.vault.extra_roots]
 
     @property
+    def cache_dir(self) -> Path:
+        """Per-vault directory in the user cache, keyed by the resolved vault root."""
+        identity = os.path.normcase(str(self.vault.root.resolve()))
+        key = hashlib.sha256(os.fsencode(identity)).hexdigest()
+        return (Path(platformdirs.user_cache_dir(APP_NAME)) / key).resolve()
+
+    @property
     def resolved_db_path(self) -> Path:
         if self.index.db_path:
             path = self.index.db_path.expanduser().resolve()
         else:
-            identity = os.path.normcase(str(self.vault.root.resolve()))
-            key = hashlib.sha256(os.fsencode(identity)).hexdigest()
-            path = (Path(platformdirs.user_cache_dir(APP_NAME)) / key / "index.sqlite3").resolve()
+            path = self.cache_dir / "index.sqlite3"
         if path.is_relative_to(self.vault.root.resolve()):
             raise ValueError("The index path is inside this vault. Set --db to a path outside it.")
+        return path
+
+    @property
+    def ledger_dir(self) -> Path:
+        path = self.cache_dir / "ledger"
+        if any(path.is_relative_to(r.resolve()) for r in self.allowed_roots):
+            raise ValueError("The ledger directory is inside a readable note root.")
         return path
 
 
@@ -180,6 +194,7 @@ def load_config(
     config_path: Path | None = None,
     vault_root: Path | None = None,
     db_path: Path | None = None,
+    ledger: bool | None = None,
 ) -> Config:
     """Load and merge configuration from all layers, then build a :class:`Config`."""
     data = _load_default_toml()
@@ -203,7 +218,11 @@ def load_config(
     if db_path is not None:
         data.setdefault("index", {})["db_path"] = str(db_path)
 
-    return _build_config(data, resolved_config_path)
+    cfg = _build_config(data, resolved_config_path)
+    if ledger is None:
+        ledger = _coerce_bool(os.getenv(ENV_PREFIX + "LEDGER", ""))
+    cfg.ledger = ledger
+    return cfg
 
 
 def _build_config(data: dict[str, Any], config_path: Path | None) -> Config:
@@ -294,6 +313,11 @@ def _build_config(data: dict[str, Any], config_path: Path | None) -> Config:
     )
 
     sv = data.get("server", {})
+    if "ledger" in sv or "ledger" in data:
+        raise ValueError(
+            "The usage ledger cannot be enabled from TOML; use serve --ledger "
+            f"or {ENV_PREFIX}LEDGER=1."
+        )
     tools = sv.get("tools", ["*"])
     if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools) or not tools:
         raise ValueError('server.tools must be a non-empty list of tool names or ["*"]')

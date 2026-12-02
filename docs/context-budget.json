@@ -1,0 +1,9 @@
+{
+  "_comment": "Upper limits for the full tool list, in compact JSON characters. Checked by tests/test_economics.py and `obsidian-graph-mcp footprint --check docs/context-budget.json`. Raise a limit only in the same change that justifies the growth; see docs/token-economics.md.",
+  "max_tools": 30,
+  "max_tools_list_chars": 22500,
+  "max_tools_list_without_output_schemas_chars": 15000,
+  "max_instructions_chars": 400,
+  "max_description_chars": 240,
+  "max_tool_chars": 2500
+}

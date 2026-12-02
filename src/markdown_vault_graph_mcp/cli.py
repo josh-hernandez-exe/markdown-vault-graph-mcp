@@ -15,7 +15,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from .config import ENV_PREFIX, Config, IndexSection, VaultSection, load_config
+from .config import ENV_PREFIX, Config, IndexSection, ServerSection, VaultSection, load_config
 from .db import VaultDB, has_fts5
 from .indexer import Indexer
 
@@ -35,6 +35,7 @@ def _load(args: argparse.Namespace) -> Config:
         config_path=Path(args.config).resolve() if args.config else None,
         vault_root=Path(args.vault).resolve() if args.vault else None,
         db_path=Path(args.db).resolve() if args.db else None,
+        ledger=True if getattr(args, "ledger", False) else None,
     )
 
 
@@ -74,8 +75,8 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_tools(args: argparse.Namespace) -> int:
-    """Export the wire schemas without opening any real vault or its config."""
+def _tool_definitions(tools: list[str] | None = None) -> tuple[list[dict[str, Any]], str | None]:
+    """Build the server against an empty temporary vault, never a real vault or its config."""
     from .server import build_server
 
     with tempfile.TemporaryDirectory() as work:
@@ -83,18 +84,54 @@ def cmd_tools(args: argparse.Namespace) -> int:
         vault = root / "notes"
         vault.mkdir()
         cfg = Config(
-            vault=VaultSection(root=vault), index=IndexSection(db_path=root / "index.sqlite3")
+            vault=VaultSection(root=vault),
+            index=IndexSection(db_path=root / "index.sqlite3"),
+            server=ServerSection(tools=tools or ["*"]),
         )
         server, db, _, _ = build_server(cfg)
         try:
-            tools = sorted(asyncio.run(server.list_tools()), key=lambda t: t.name)
-            print(
-                json.dumps(
-                    [t.model_dump(by_alias=True, exclude_none=True) for t in tools], indent=2
-                )
+            listed = sorted(asyncio.run(server.list_tools()), key=lambda t: t.name)
+            return [t.model_dump(by_alias=True, exclude_none=True) for t in listed], (
+                server.instructions
             )
         finally:
             db.close()
+
+
+def cmd_tools(args: argparse.Namespace) -> int:
+    """Export the wire schemas without opening any real vault or its config."""
+    print(json.dumps(_tool_definitions()[0], indent=2))
+    return 0
+
+
+def cmd_footprint(args: argparse.Namespace) -> int:
+    """Measure tools/list size, optionally for an allow-list, and check a budget file."""
+    from .economics import check_budget, footprint
+
+    names = [t.strip() for t in args.tools.split(",") if t.strip()] if args.tools else None
+    try:
+        report = footprint(*_tool_definitions(names))
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    problems = (
+        check_budget(report, json.loads(Path(args.check).read_text(encoding="utf-8")))
+        if args.check
+        else []
+    )
+    if not args.per_tool:
+        report.pop("tools")
+    print(json.dumps(report, indent=2))
+    for problem in problems:
+        print(f"budget: {problem}", file=sys.stderr)
+    return 1 if problems else 0
+
+
+def cmd_ledger(args: argparse.Namespace) -> int:
+    from .ledger import summarize
+
+    cfg = _load(args)
+    print(json.dumps(summarize(cfg.ledger_dir), indent=2))
     return 0
 
 
@@ -175,7 +212,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--db", help="Path to the SQLite index file.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("serve", help="Run the stdio MCP server.").set_defaults(func=cmd_serve)
+    serve = sub.add_parser("serve", help="Run the stdio MCP server.")
+    serve.add_argument(
+        "--ledger",
+        action="store_true",
+        help="Record tool names and result sizes (never arguments or content) in the user cache.",
+    )
+    serve.set_defaults(func=cmd_serve)
     sub.add_parser("reindex", help="Full rebuild of the index.").set_defaults(func=cmd_reindex)
     sub.add_parser("stats", help="Print index statistics.").set_defaults(func=cmd_stats)
     sub.add_parser("tools", help="Print MCP tool definitions and schemas as JSON.").set_defaults(
@@ -193,6 +236,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--sections", action="store_true", help="Rank heading sections with line citations."
     )
     s.set_defaults(func=cmd_search)
+
+    fp = sub.add_parser("footprint", help="Measure MCP tool-definition size (estimate).")
+    fp.add_argument("--tools", help="Comma-separated allow-list to measure instead of all tools.")
+    fp.add_argument("--check", metavar="BUDGET_JSON", help="Exit 1 if a budget is exceeded.")
+    fp.add_argument("--per-tool", action="store_true", help="Include one row per tool.")
+    fp.set_defaults(func=cmd_footprint)
+
+    sub.add_parser("ledger", help="Summarize the opt-in usage ledger for this vault.").set_defaults(
+        func=cmd_ledger
+    )
 
     r = sub.add_parser("resolve", help="Resolve a note reference to a path.")
     r.add_argument("ref")

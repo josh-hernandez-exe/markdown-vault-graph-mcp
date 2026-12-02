@@ -208,5 +208,5 @@ def test_serving_options_keep_a_warm_index(tmp_path):
     with VaultDB(tmp_path / "ix.sqlite3") as db:
         cfg = load_config(vault_root=root)
         assert Indexer(cfg, db).full_rebuild().upserted == 1
-        cfg.server.tools = ["search_sections"]
+        cfg.server.tools, cfg.ledger = ["search_sections"], True
         assert Indexer(cfg, db).full_rebuild().skipped == 1

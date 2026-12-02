@@ -5,6 +5,7 @@ from __future__ import annotations
 import codecs
 import json
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date
@@ -21,6 +22,7 @@ from . import __version__
 from .config import Config
 from .db import SearchHit, VaultDB
 from .indexer import Indexer
+from .ledger import Ledger
 from .obsidian.profile import load_profile
 from .parsers.note import parse_note
 from .parsers.sections import Section, split_sections
@@ -94,11 +96,12 @@ def _citation(path: str, line_start: int, line_end: int) -> str:
 
 
 class _Registry:
-    """Register tools through one wrapper: allow-list and error mapping."""
+    """Register tools through one wrapper: allow-list, error mapping and optional ledger."""
 
-    def __init__(self, mcp: MCPServer, allowed: list[str]) -> None:
+    def __init__(self, mcp: MCPServer, allowed: list[str], ledger: Ledger | None) -> None:
         self.mcp = mcp
         self.allowed = None if "*" in allowed else set(allowed)
+        self.ledger = ledger
         self.names: set[str] = set()
 
     def tool(self, *, open_world: bool) -> Callable[[Callable[P, R]], Callable[P, R]]:
@@ -107,18 +110,26 @@ class _Registry:
             self.names.add(name)
             if self.allowed is not None and name not in self.allowed:
                 return func
+            ledger = self.ledger
 
             @wraps(func)
             def invoke(*args: P.args, **kwargs: P.kwargs) -> R | CallToolResult:
+                started = time.perf_counter()
                 try:
                     result = func(*args, **kwargs)
                 except RetrievalError as exc:
                     text = json.dumps(exc.payload, ensure_ascii=False)
+                    if ledger is not None:
+                        ledger.record_size(name, started, len(text), exc.payload["error"])
                     return CallToolResult(
                         is_error=True,
                         structured_content=exc.payload,
                         content=[TextContent(text=text)],
                     )
+                except Exception as exc:
+                    if ledger is not None:
+                        ledger.record_size(name, started, 0, type(exc).__name__)
+                    raise
                 # Mirror structuredContent as one compact JSON text block instead of the SDK's
                 # indented fallback, which is larger for the same data.
                 text = json.dumps(
@@ -127,6 +138,8 @@ class _Registry:
                     separators=(",", ":"),
                     default=str,
                 )
+                if ledger is not None:
+                    ledger.record_size(name, started, len(text))
                 return CallToolResult(
                     content=[TextContent(text=text)], structured_content=json.loads(text)
                 )
@@ -149,11 +162,12 @@ def build_server(cfg: Config) -> tuple[MCPServer, VaultDB, Indexer, VaultWatcher
     """Construct (but do not run) the MCP server, indexer, and watcher."""
     if not cfg.vault.root.is_dir():
         raise FileNotFoundError(f"Vault root does not exist: {cfg.vault.root}")
+    ledger = Ledger(cfg.ledger_dir) if cfg.ledger else None
     db = VaultDB(cfg.resolved_db_path)
     indexer = Indexer(cfg, db)
 
     mcp = MCPServer("obsidian-graph", version=__version__, instructions=INSTRUCTIONS)
-    registry = _Registry(mcp, cfg.server.tools)
+    registry = _Registry(mcp, cfg.server.tools, ledger)
     local_tool = registry.tool(open_world=False)
     network_tool = registry.tool(open_world=True)
 

@@ -288,8 +288,8 @@ class Indexer:
         result = IndexResult()
         files = self._iter_markdown_files()
         seen: set[str] = set()
-        # Serving options (the tool allow-list) do not change what is indexed.
-        settings = {k: v for k, v in asdict(self.cfg).items() if k != "server"}
+        # Serving options (tool allow-list, ledger) do not change what is indexed.
+        settings = {k: v for k, v in asdict(self.cfg).items() if k not in {"server", "ledger"}}
         signature = hashlib.sha256(
             json.dumps(
                 [settings, asdict(self.profile), self.db.fts5], sort_keys=True, default=str

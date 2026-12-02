@@ -5,7 +5,7 @@ Four layers, last wins:
 1. Built-in defaults (`src/markdown_vault_graph_mcp/resources/default_config.toml`).
 2. User TOML — `obsidian-graph-mcp.toml` at the vault root, or `--config PATH`.
 3. Environment variables prefixed `OBSIDIAN_GRAPH_`.
-4. CLI flags (`--vault`, `--db`, `--config`).
+4. CLI flags (`--vault`, `--db`, `--config`, `serve --ledger`).
 
 ## `obsidian-graph-mcp.toml`
 
@@ -66,6 +66,7 @@ fetch_user_agent   = "obsidian-graph-mcp/0.1"
 | `OBSIDIAN_GRAPH_CACHE_IMAGE_META`  | Enable image metadata cache.             |
 | `OBSIDIAN_GRAPH_ALLOW_URL_FETCH`   | Enable the optional `fetch_url_*` tools. |
 | `OBSIDIAN_GRAPH_TOOLS`             | Comma-separated tool allow-list; replaces `[server] tools`. |
+| `OBSIDIAN_GRAPH_LEDGER`            | `1`/`true` enables the usage ledger (same as `serve --ledger`). |
 | `OBSIDIAN_GRAPH_LOG_LEVEL`         | `DEBUG`/`INFO`/`WARNING`/`ERROR`.        |
 
 ## Roots and profiles
@@ -108,4 +109,16 @@ the client's model on each request. For a retrieval-focused profile:
 tools = ["search_sections", "read_section", "resolve_note", "get_backlinks", "get_outlinks"]
 ```
 
-Changing the allow-list does not invalidate the index; other setting changes do.
+Measure a candidate list with `obsidian-graph-mcp footprint --tools
+search_sections,read_section`. Changing the allow-list or the ledger does not
+invalidate the index; other setting changes do.
+
+## Usage ledger
+
+The ledger is **off** by default and can only be enabled per process with
+`serve --ledger` or `OBSIDIAN_GRAPH_LEDGER=1`. A vault TOML that contains
+`[server] ledger` or a `[ledger]` table is rejected, so a cloned or synced vault
+cannot switch it on. Its location is fixed: `ledger/` inside the per-vault user
+cache directory, never inside a readable note root. `obsidian-graph-mcp ledger`
+prints a per-tool summary. See [security](security.md#usage-ledger) for what it
+records.
