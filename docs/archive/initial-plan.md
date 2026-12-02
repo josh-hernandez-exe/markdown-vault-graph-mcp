@@ -570,7 +570,7 @@ flowchart LR
 
 The TOML config can selectively override Obsidian's hints (e.g. force-exclude the daily-notes folder even though Obsidian uses it) by listing it explicitly in `[exclude] prefixes`. Conversely the user can set `obsidian_dir = ""` to opt out of profile discovery entirely — useful for non-Obsidian Markdown collections (Foam, Logseq export, plain folder of `.md` notes).
 
-## 11. Cross-platform & corporate-environment considerations
+## 11. Cross-platform & restricted-environment considerations
 
 The project must run unmodified across the typical spread of environments a knowledge worker actually encounters. Five representative profiles cover the design constraints; everything else degrades to one of these:
 
@@ -579,7 +579,7 @@ The project must run unmodified across the typical spread of environments a know
 | Personal Linux workstation              | system / pyenv / uv        | nvm / fnm               | yes                  | No restrictions. Devcontainer optional.                                                   |
 | Personal Windows workstation            | Python from `winget` or uv | fnm via `winget`        | yes (Docker Desktop) | Long-path support may need to be enabled; devcontainer optional.                          |
 | Cloud dev environment (e.g. Codespaces) | from devcontainer image    | from devcontainer image | yes                  | Ephemeral; expects everything declared in `.devcontainer/`.                               |
-| Locked-down corporate laptop            | user-scope `pip` only      | possibly via `winget`   | **no**               | Run on the host; install via `pipx` / `uv tool install`. Outbound network may be proxied. |
+| Locked-down managed laptop              | user-scope `pip` only      | possibly via `winget`   | **no**               | Run on the host; install via `pipx` / `uv tool install`. Outbound network may be proxied. |
 | Shared remote VM                        | system Python              | optional                | host-only            | Keep per-user footprint small — prefer a devcontainer or `pipx --user` install.           |
 
 Guarantees:
@@ -590,7 +590,7 @@ Guarantees:
 - **Filesystem case sensitivity:** store both the original `path` and a `path_lower` if you need case-insensitive lookup; resolution layer already uses `title_lower` / `stem_lower`.
 - **Long paths on Windows:** document that users on Windows 10 < 1607 should enable LongPathsEnabled or keep vault paths short. Don't use `\\?\` prefixes ourselves.
 - **OneDrive / iCloud / Dropbox synced vaults:** the watcher's debounce (500 ms) coalesces the cloud client's repeated writes. On startup `full_rebuild()` reconciles edits made while the editor was closed.
-- **Corporate proxies:** the server makes **zero network calls** in its default configuration. The only network needed is at install time (`pip`/`uv` to fetch wheels) — document `--proxy` and `--index-url` for restricted environments. When the optional `[fetch]` extra is enabled, `httpx` honours `HTTPS_PROXY` / `HTTP_PROXY` env vars automatically.
+- **Network proxies:** the server makes **zero network calls** in its default configuration. The only network needed is at install time (`pip`/`uv` to fetch wheels) — document `--proxy` and `--index-url` for restricted environments. When the optional `[fetch]` extra is enabled, `httpx` honours `HTTPS_PROXY` / `HTTP_PROXY` env vars automatically.
 - **`mcp.json` examples** for both Windows and POSIX shell paths, plus `pipx`-installed and `uv tool`-installed variants:
 
 ```jsonc
@@ -654,7 +654,7 @@ Guarantees:
 }
 ```
 
-Document in `README.md`: "Open in container" → works on Codespaces, Docker Desktop (personal Windows / Linux), and corporate EC2. On the corporate laptop (no Docker), fall back to `pipx install obsidian-graph-mcp` and run on the host.
+Document in `README.md`: "Open in container" → works on Codespaces, Docker Desktop (Windows / Linux), and cloud VMs. On a locked-down laptop without Docker, fall back to `pipx install obsidian-graph-mcp` and run on the host.
 
 ## 13. Testing strategy
 
