@@ -1,7 +1,7 @@
 [project]
 name = "obsidian-graph-mcp"
 version = "0.1.0"
-description = "Local MCP server exposing an Obsidian vault as a queryable graph + full-text index."
+description = "Local MCP server for graph and full-text retrieval from Markdown repositories."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
@@ -15,11 +15,11 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
-    "mcp[cli]>=1.2,<2",
-    "watchdog>=4,<6",
+    "mcp>=2.3,<3",
+    "watchdog>=7.1,<8",
     "python-frontmatter>=1.1,<2",
     "PyYAML>=6,<7",
-    "platformdirs>=4,<5",
+    "platformdirs>=4.14,<5",
     "markdown-it-py>=4.3,<5",
 ]
 
@@ -41,9 +41,9 @@ dev    = [
 obsidian-graph-mcp = "obsidian_graph_mcp.cli:main"
 
 [project.urls]
-Homepage  = "https://github.com/josh-hernandez-exe/obsidian-graph-mcp"
-Issues    = "https://github.com/josh-hernandez-exe/obsidian-graph-mcp/issues"
-Changelog = "https://github.com/josh-hernandez-exe/obsidian-graph-mcp/blob/main/CHANGELOG.md"
+Homepage  = "https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp"
+Issues    = "https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp/issues"
+Changelog = "https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["hatchling"]

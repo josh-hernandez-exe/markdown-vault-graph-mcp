@@ -7,7 +7,7 @@ flowchart LR
     end
 
     subgraph Server["obsidian-graph-mcp (stdio child process)"]
-        FM[FastMCP transport]
+        FM[MCPServer stdio transport]
         Tools[Tool handlers]
         Idx[Indexer]
         Parser[Markdown parser]
@@ -36,7 +36,7 @@ sequenceDiagram
 
     VSCode->>MCP: spawn (stdio)
     MCP->>DB: open / init schema
-    MCP->>FS: full_rebuild() walk *.md
+    MCP->>FS: reconcile Markdown files using mtime, size, effective config
     MCP->>DB: upsert changed, delete missing, resolve links
     MCP->>FS: start watchdog Observer (recursive)
     VSCode->>MCP: tool/call get_backlinks("foo")
@@ -53,9 +53,9 @@ sequenceDiagram
 | ------------------ | -------------------------------------------------------------------------- |
 | `cli`              | Argparse front-end: `serve`/`reindex`/`stats`/`search`/`resolve`/`doctor`. |
 | `config`           | Layered config: defaults → TOML → env → CLI flags.                         |
-| `db`               | SQLite + FTS5 DAO; schema migrations via `SCHEMA_VERSION`.                 |
+| `db`               | SQLite DAO; FTS5 when available, otherwise an explicit substring search fallback; schema rebuild via `SCHEMA_VERSION`. |
 | `indexer`          | Walks the vault, drives parsers, reconciles deletions.                     |
-| `server`           | `FastMCP("obsidian-graph")` + every tool.                                  |
+| `server`           | SDK v2 `MCPServer("obsidian-graph")`, schemas, error results and tool annotations. |
 | `watcher`          | Debounced `watchdog` observer.                                             |
 | `parsers/*`        | Stateless pure functions: `(text, path) → structured records`.             |
 | `obsidian/profile` | Reads the active `.obsidian/` profile.                                     |

@@ -1,4 +1,4 @@
-"""Minimal MCP client that calls every tool the server exposes.
+"""Minimal MCP client that lists tools and tries stats and search.
 
 Usage::
 
@@ -10,8 +10,7 @@ import asyncio
 import sys
 from pathlib import Path
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from mcp import Client, StdioServerParameters
 
 
 async def run(vault: Path) -> None:
@@ -19,19 +18,17 @@ async def run(vault: Path) -> None:
         command=sys.executable,
         args=["-m", "obsidian_graph_mcp", "--vault", str(vault), "serve"],
     )
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            tools = await session.list_tools()
-            print("Tools:", sorted(t.name for t in tools.tools))
+    async with Client(params) as session:
+        tools = await session.list_tools()
+        print("Tools:", sorted(t.name for t in tools.tools))
 
-            stats = await session.call_tool("vault_stats", {})
-            print("\nvault_stats:")
-            print(stats.structuredContent or stats.content)
+        stats = await session.call_tool("vault_stats", {})
+        print("\nvault_stats:")
+        print(stats.structured_content or stats.content)
 
-            search = await session.call_tool("search_notes", {"query": "welcome", "limit": 3})
-            print("\nsearch_notes('welcome'):")
-            print(search.structuredContent or search.content)
+        search = await session.call_tool("search_notes", {"query": "welcome", "limit": 3})
+        print("\nsearch_notes('welcome'):")
+        print(search.structured_content or search.content)
 
 
 def main() -> int:

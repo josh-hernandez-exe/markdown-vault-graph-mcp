@@ -57,9 +57,9 @@ def fetch_url_metadata(net: NetworkSection, url: str) -> dict[str, Any]:
     meta_desc = None
     og: dict[str, str] = {}
     for tag in soup.find_all("meta"):
-        name = (tag.get("name") or "").lower()
-        prop = (tag.get("property") or "").lower()
-        content = tag.get("content") or ""
+        name = str(tag.get("name") or "").lower()
+        prop = str(tag.get("property") or "").lower()
+        content = str(tag.get("content") or "")
         if name == "description":
             meta_desc = content
         if prop.startswith("og:"):

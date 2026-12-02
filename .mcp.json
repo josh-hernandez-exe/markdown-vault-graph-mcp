@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "vault-graph": {
+      "type": "stdio",
+      "command": "obsidian-graph-mcp",
+      "args": ["--vault", ".", "serve"],
+      "env": {"OBSIDIAN_GRAPH_ALLOW_URL_FETCH": "false"},
+      "tools": ["*"]
+    }
+  }
+}

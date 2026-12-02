@@ -1,17 +1,21 @@
 """Command-line interface."""
+
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import logging
 import os
 import sqlite3
 import sys
+import tempfile
 from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 
-from .config import ENV_PREFIX, Config, load_config
-from .db import VaultDB
+from .config import ENV_PREFIX, Config, IndexSection, VaultSection, load_config
+from .db import VaultDB, has_fts5
 from .indexer import Indexer
 
 
@@ -45,7 +49,7 @@ def cmd_reindex(args: argparse.Namespace) -> int:
     cfg = _load(args)
     with VaultDB(cfg.resolved_db_path) as db:
         idx = Indexer(cfg, db)
-        result = idx.full_rebuild()
+        result = idx.full_rebuild(force=True)
         print(
             json.dumps(
                 {
@@ -59,7 +63,7 @@ def cmd_reindex(args: argparse.Namespace) -> int:
                 indent=2,
             )
         )
-    return 0
+    return 1 if result.errors else 0
 
 
 def cmd_stats(args: argparse.Namespace) -> int:
@@ -69,21 +73,41 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tools(args: argparse.Namespace) -> int:
+    """Export the wire schemas without opening any real vault or its config."""
+    from .server import build_server
+
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        vault = root / "notes"
+        vault.mkdir()
+        cfg = Config(
+            vault=VaultSection(root=vault), index=IndexSection(db_path=root / "index.sqlite3")
+        )
+        server, db, _, _ = build_server(cfg)
+        try:
+            tools = sorted(asyncio.run(server.list_tools()), key=lambda t: t.name)
+            print(
+                json.dumps(
+                    [t.model_dump(by_alias=True, exclude_none=True) for t in tools], indent=2
+                )
+            )
+        finally:
+            db.close()
+    return 0
+
+
 def cmd_search(args: argparse.Namespace) -> int:
     cfg = _load(args)
     with VaultDB(cfg.resolved_db_path) as db:
-        rows = db.execute(
-            """
-            SELECT n.path, n.title, bm25(notes_fts) AS score,
-                   snippet(notes_fts, 2, '[', ']', '…', 12) AS snippet
-              FROM notes_fts JOIN notes n ON n.path = notes_fts.path
-             WHERE notes_fts MATCH ?
-             ORDER BY score
-             LIMIT ?
-            """,
-            (args.query, max(1, int(args.limit))),
-        )
-        print(json.dumps([dict(r) for r in rows], indent=2))
+        try:
+            rows = db.search(
+                args.query, args.limit, args.offset, args.mode, args.path_prefix, args.tag
+            )
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        print(json.dumps(rows, indent=2))
     return 0
 
 
@@ -97,14 +121,25 @@ def cmd_resolve(args: argparse.Namespace) -> int:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     checks: list[tuple[str, bool, str]] = []
-    checks.append(("python>=3.10", sys.version_info >= (3, 10), sys.version.split()[0]))
+    checks.append(("python>=3.11", sys.version_info >= (3, 11), sys.version.split()[0]))
+    checks.append(
+        ("sqlite>=3.24.0", sqlite3.sqlite_version_info >= (3, 24, 0), sqlite3.sqlite_version)
+    )
     try:
-        c = sqlite3.connect(":memory:")
-        c.execute("CREATE VIRTUAL TABLE t USING fts5(x, tokenize='porter unicode61')")
-        c.close()
-        checks.append(("sqlite FTS5", True, sqlite3.sqlite_version))
-    except Exception as exc:  # noqa: BLE001
-        checks.append(("sqlite FTS5", False, repr(exc)))
+        with closing(sqlite3.connect(":memory:")) as c:
+            available = has_fts5(c)
+            c.execute("SELECT json_type('1'), json_extract('1', '$')").fetchone()
+        checks.append(("sqlite JSON", True, "ok"))
+        checks.append(
+            (
+                "search engine",
+                True,
+                f"SQLite {sqlite3.sqlite_version}: "
+                + ("FTS5" if available else "substring fallback (no FTS5)"),
+            )
+        )
+    except sqlite3.Error as exc:
+        checks.append(("sqlite capabilities", False, str(exc)))
     try:
         import watchdog  # noqa: F401
 
@@ -113,16 +148,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         checks.append(("watchdog", False, repr(exc)))
     cfg = _load(args)
     checks.append(("vault exists", cfg.vault.root.is_dir(), str(cfg.vault.root)))
-    if cfg.vault.obsidian_dir:
-        checks.append(
-            (
-                "obsidian profile",
-                (cfg.vault.root / cfg.vault.obsidian_dir).is_dir(),
-                str(cfg.vault.root / cfg.vault.obsidian_dir),
-            )
-        )
+    checks.append(("profile", True, cfg.profile))
     db_parent = cfg.resolved_db_path.parent
-    can_write = os.access(str(db_parent), os.W_OK) or not db_parent.exists()
+    existing = next(p for p in (db_parent, *db_parent.parents) if p.exists())
+    can_write = existing.is_dir() and os.access(existing, os.W_OK)
+    if cfg.resolved_db_path.exists():
+        can_write = (
+            can_write
+            and cfg.resolved_db_path.is_file()
+            and os.access(cfg.resolved_db_path, os.W_OK)
+        )
     checks.append(("db writable", bool(can_write), str(cfg.resolved_db_path)))
     print(json.dumps([{"check": n, "ok": ok, "detail": d} for n, ok, d in checks], indent=2))
     return 0 if all(ok for _, ok, _ in checks) else 1
@@ -131,7 +166,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="obsidian-graph-mcp",
-        description="Local MCP server for an Obsidian vault.",
+        description="Local MCP server for a Markdown repository.",
     )
     p.add_argument("--vault", help="Path to the vault root.")
     p.add_argument("--config", help="Path to a TOML config file.")
@@ -141,17 +176,26 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("serve", help="Run the stdio MCP server.").set_defaults(func=cmd_serve)
     sub.add_parser("reindex", help="Full rebuild of the index.").set_defaults(func=cmd_reindex)
     sub.add_parser("stats", help="Print index statistics.").set_defaults(func=cmd_stats)
+    sub.add_parser("tools", help="Print MCP tool definitions and schemas as JSON.").set_defaults(
+        func=cmd_tools
+    )
 
     s = sub.add_parser("search", help="Run an FTS query.")
     s.add_argument("query")
     s.add_argument("--limit", type=int, default=20)
+    s.add_argument("--offset", type=int, default=0)
+    s.add_argument("--mode", choices=("simple", "fts"), default="simple")
+    s.add_argument("--path-prefix", default="")
+    s.add_argument("--tag")
     s.set_defaults(func=cmd_search)
 
     r = sub.add_parser("resolve", help="Resolve a note reference to a path.")
     r.add_argument("ref")
     r.set_defaults(func=cmd_resolve)
 
-    sub.add_parser("doctor", help="Sanity-check the environment.").set_defaults(func=cmd_doctor)
+    doctor = sub.add_parser("doctor", help="Sanity-check the environment.")
+    doctor.add_argument("--json", action="store_true", help="Emit JSON (also the default).")
+    doctor.set_defaults(func=cmd_doctor)
     return p
 
 

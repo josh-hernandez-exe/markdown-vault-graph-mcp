@@ -4,7 +4,8 @@
     "obsidian-graph": {
       "type": "stdio",
       "command": "obsidian-graph-mcp",
-      "args": ["--vault", "${workspaceFolder}", "serve"]
+      "args": ["--vault", "${workspaceFolder}", "serve"],
+      "env": {"OBSIDIAN_GRAPH_ALLOW_URL_FETCH": "false"}
     }
   }
 }
