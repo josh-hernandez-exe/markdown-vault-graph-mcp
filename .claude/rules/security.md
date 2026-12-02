@@ -1,0 +1,18 @@
+---
+paths:
+  - "src/obsidian_graph_mcp/safety.py"
+  - "src/obsidian_graph_mcp/server.py"
+  - "src/obsidian_graph_mcp/cli.py"
+  - "src/obsidian_graph_mcp/indexer.py"
+  - "src/obsidian_graph_mcp/db.py"
+  - "src/obsidian_graph_mcp/net/**"
+  - "tests/test_safety.py"
+---
+# Security guardrails
+
+- Re-resolve paths and check containment immediately before every note-file read; never trust an indexed link as authorization.
+- Never write note files. Keep SQLite and logs outside the notes root; reject an explicitly configured index path inside it.
+- Keep stdout protocol-only. Do not log note content, credentials, or full note paths at INFO.
+- Bound reads and tool output. Return stable structured errors; never turn a failed read into a success-shaped result.
+- URL fetches remain opt-in, separately installed and host-validated. Do not add implicit network access.
+- Extend security tests for path traversal, symlinks, permissions and malformed input; do not weaken a failing test.

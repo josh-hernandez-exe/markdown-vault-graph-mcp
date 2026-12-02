@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added Python 3.14 to the required CI matrix without raising the 3.11 floor;
   added isolated wheel tests, dependency-bounds checks and non-blocking
   3.15/latest-stable canaries. `doctor --json` checks SQLite's version and JSON support.
+- Added canonical `AGENTS.md`, concise Copilot/Claude pointers, mirrored
+  path-scoped rules, and tests that detect drift.
 - Added link-resolution, security and dependency references.
 - Initial scaffold: indexer, SQLite + FTS5 schema, MCP stdio server, watcher.
 - Parsers for wikilinks, Markdown links, Mermaid blocks, LaTeX equations, images.
