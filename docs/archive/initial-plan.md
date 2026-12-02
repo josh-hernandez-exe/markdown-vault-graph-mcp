@@ -1,5 +1,12 @@
 # Technical Implementation Plan
 
+Historical design only. For current installation, protocol versions and tool
+behavior, use the [README](../../README.md) and [tool reference](../tools-reference.md).
+The repository is now `markdown-vault-graph-mcp`; `obsidian-graph-mcp`
+remains the distribution and command name for compatibility. This archive
+describes the earlier MCP SDK v1/FastMCP and Python 3.10 design; do not use its
+commands or dependency pins as current instructions.
+
 ## 1. Goal
 
 Build **`obsidian-graph-mcp`**: a local stdio [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that indexes an Obsidian vault (or any folder of Markdown files) and exposes a graph + full-text-search API to AI clients (Copilot Chat, Claude Code, Cursor, Continue, etc.).
@@ -229,7 +236,7 @@ allowed_url_hosts  = []
 fetch_timeout_sec  = 10
 fetch_max_bytes    = 2_000_000
 # User-Agent header. Polite default; override if a site requires it.
-fetch_user_agent   = "obsidian-graph-mcp/0.1 (+https://github.com/<owner>/obsidian-graph-mcp)"
+fetch_user_agent   = "obsidian-graph-mcp/0.1 (+https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp)"
 ```
 
 ## 6. Parsing rules
@@ -516,9 +523,9 @@ dev    = ["pytest>=8", "pytest-asyncio", "ruff>=0.5", "mypy>=1.10", "pre-commit"
 obsidian-graph-mcp = "obsidian_graph_mcp.cli:main"
 
 [project.urls]
-Homepage   = "https://github.com/<owner>/obsidian-graph-mcp"
-Issues     = "https://github.com/<owner>/obsidian-graph-mcp/issues"
-Changelog  = "https://github.com/<owner>/obsidian-graph-mcp/blob/main/CHANGELOG.md"
+Homepage   = "https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp"
+Issues     = "https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp/issues"
+Changelog  = "https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["hatchling"]
@@ -660,8 +667,8 @@ Document in `README.md`: "Open in container" → works on Codespaces, Docker Des
 
 For v0.x the project is **not** published to any package index. Two supported install paths only:
 
-1. **Local clone** — `git clone https://github.com/<owner>/obsidian-graph-mcp && uv sync` (or `pip install -e .`). This is the path the migration plan below uses (clone-as-submodule).
-2. **Direct from GitHub** — `pipx install "git+https://github.com/<owner>/obsidian-graph-mcp@v0.1.0"` or the `uv tool install` equivalent. Pin to a tag, not `main`.
+1. **Local clone** — `git clone https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp && uv sync` (or `pip install -e .`). This is the path the migration plan below uses (clone-as-submodule).
+2. **Direct from GitHub** — `pipx install "git+https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp@v0.1.0"` or the `uv tool install` equivalent. Pin to a tag, not `main`.
 
 Releases are GitHub-only: tag a commit, write release notes, attach a generated CHANGELOG entry. CI builds wheels + sdist for sanity (proves the package is well-formed) and uploads them as release artefacts, but **does not** push to PyPI.
 

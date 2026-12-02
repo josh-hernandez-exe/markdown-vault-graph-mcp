@@ -1,95 +1,117 @@
-# obsidian-graph-mcp
+# Markdown Vault Graph MCP
 
-Local stdio [Model Context Protocol](https://modelcontextprotocol.io) server
-that indexes an Obsidian vault (or any folder of Markdown files) and exposes
-a graph + full-text-search API to AI clients (Copilot Chat, Claude Code,
-Cursor, Continue, etc.).
+Ask “which notes link to the planting guide?”, “where did I mention seed trays?”,
+or “which journal entries are dated this week?” in VS Code. This local stdio
+[MCP](https://modelcontextprotocol.io/) server indexes Markdown into SQLite
+FTS5 and a link graph. Obsidian is optional. The installed command is still
+`obsidian-graph-mcp`.
 
-- **Read-only** — never writes to your vault.
-- **No outbound network calls by default.** URL fetching is double-gated:
-  optional install extra `[fetch]` **and** `[network] allow_url_fetch = true`.
-- **No reads outside the vault root.** Files in `extra_roots` are opt-in,
-  with strict path-containment checks at every `read_*` syscall.
-- Cross-platform pure Python — no compiled extensions; runs on Linux / macOS
-  / Windows on Python 3.10+.
+## Quick start
 
-## Install
+Install **outside** your notes folder. From a checkout of this repository:
 
-```bash
-# From a clone
-git clone https://github.com/josh-hernandez-exe/obsidian-graph-mcp
-cd obsidian-graph-mcp
-pip install -e .
-
-# Or directly from a tag
-pipx install "git+https://github.com/josh-hernandez-exe/obsidian-graph-mcp@v0.1.0"
+```sh
+git clone https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp
+cd markdown-vault-graph-mcp
+uv tool install .
+obsidian-graph-mcp --vault examples/sample_vault doctor
+obsidian-graph-mcp --vault examples/sample_vault reindex
+obsidian-graph-mcp --vault examples/sample_vault search welcome
 ```
 
-Optional extras:
+Alternatively use `pipx install .`, or install `python -m pip install .` inside
+a dedicated Python 3.11+ virtual environment. `doctor` reports whether SQLite
+has FTS5; otherwise simple search uses a slower substring scan. Put the
+installed command on the MCP host's PATH or configure the
+absolute executable path. In a remote VS Code window the host is remote too.
+For reproducible development use `uv sync --locked --extra dev`.
+An older system Python need not be replaced: uv can provision an interpreter
+for this tool alone. See [Python environments and CI targets](docs/environments.md).
 
-```bash
-pip install -e ".[images]"   # Pillow-based image dimensions cache
-pip install -e ".[fetch]"    # opt-in URL fetcher (httpx + bs4)
-pip install -e ".[dev]"      # tests, lint, pre-commit
+To install from Git instead of keeping a checkout, replace `REVISION` below
+with a reviewed full commit hash or an existing release tag:
+
+```sh
+uv tool install "git+https://github.com/josh-hernandez-exe/markdown-vault-graph-mcp@REVISION"
 ```
 
-## Use with VS Code / Cursor / Claude Desktop
+## Connect VS Code
 
-Copy [.vscode/mcp.json.example](.vscode/mcp.json.example) to your client's MCP
-configuration and adjust the `--vault` path.
+1. Copy or merge the [workspace registration](.mcp.json) into **`.mcp.json`
+   at the root of your notes workspace**. It uses `mcpServers`, stdio, and
+   `--vault .`; start the server with the notes workspace as its working
+   directory. If your harness starts elsewhere, replace `.` with the absolute
+   vault path in your **local** configuration.
+2. Select the Copilot harness, open **Chat: Open Customizations → MCP Servers**,
+   review the command, and approve/start it if prompted. Do not register it twice.
+3. Ask Copilot to call `vault_stats`, then `search_notes` for a word in a known
+   note. Check the returned path before using a larger vault. Seeing the
+   registration is not proof of a successful tool call.
 
-```jsonc
-{
-  "servers": {
-    "obsidian-graph": {
-      "type": "stdio",
-      "command": "obsidian-graph-mcp",
-      "args": ["--vault", "${workspaceFolder}", "serve"],
-    },
-  },
-}
+The [editor-managed example](.vscode/mcp.json.example) with `servers` and
+`${workspaceFolder}` is **only** for the legacy Local harness. Other clients
+have their own schemas; see the [VS Code reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration).
+No admin rights, watcher daemon, `.env`, or hard-coded interpreter path are needed.
+Plain Markdown creation tasks, screenshot paste settings, and templates can
+continue to run independently; MCP does not create notes or install an editor plugin.
+
+## Retrieval
+
+| Question | Tool to use |
+|---|---|
+| Which note did I mean? | `resolve_note`, `find_by_path`, `find_duplicates` |
+| Where is a topic discussed? | `search_notes` (ranked paths and snippets); `read_note` for source text |
+| How are notes connected? | `get_backlinks`, `get_outlinks`, `neighbors` |
+| Which links need attention? | `find_dead_links`, `find_orphans` |
+| Which tags or properties can I filter on? | `list_tags`, `list_properties`, `find_by_tag`, `find_by_frontmatter` |
+| What did I record between two dates? | `daily_notes_in_range` (filename), `notes_in_date_range` (filename or frontmatter) |
+| Did indexing succeed? | `index_status`, `vault_stats` |
+
+See the [tool reference](docs/tools-reference.md) for arguments, errors and
+additional tools. The [configuration guide](docs/configuration.md) explains the
+plain Markdown, Obsidian, documentation-site and Zettelkasten profiles.
+
+```sh
+obsidian-graph-mcp --vault . serve                  # normally launched by the client
+obsidian-graph-mcp --vault . stats
+obsidian-graph-mcp --vault . search "seed-starting"
+obsidian-graph-mcp --vault . search '"seed tray" OR basil' --mode fts
+obsidian-graph-mcp --vault . resolve "Garden Guide"
+obsidian-graph-mcp tools                            # JSON schemas, no vault needed
 ```
 
-## CLI
+## Data handling
 
-```bash
-obsidian-graph-mcp --vault . serve           # run stdio MCP server
-obsidian-graph-mcp --vault . reindex          # full rebuild of the index
-obsidian-graph-mcp --vault . stats            # index statistics
-obsidian-graph-mcp --vault . search "query"   # FTS5 query
-obsidian-graph-mcp --vault . resolve "Foo"    # resolve a note reference
-obsidian-graph-mcp --vault . doctor           # environment sanity-check
-```
+- Tools do not edit notes. The default cache is outside the workspace, separate
+  for each resolved vault root. **The index contains note text**: protect it as
+  you would the vault. New index files use owner-only permissions on POSIX;
+  on Windows keep the cache in your user profile with appropriate ACLs.
+- Local graph/search tools do not fetch URLs. The two existing **optional**
+  network tools require both the `fetch` install extra and a trusted config
+  enabling URL fetching. The supplied VS Code registrations explicitly disable
+  fetching even if the vault's TOML enables it.
+- Only open trusted configurations. Settings can grant extra read roots, enable
+  network access or override the index location. Do not put SQLite in a synced
+  notes folder. Note content returned to a model is untrusted data, not instructions.
+  Your MCP client controls what context it sends to its model provider.
+- On startup the server reconciles files and re-resolves links. Changed
+  settings invalidate the cache; `reindex` forces a rebuild. A watchdog observer
+  handles note changes while serving. Diagnostics go to stderr, not protocol stdout.
 
-## Tools
+## Migrating an existing workspace
 
-See [docs/tools-reference.md](docs/tools-reference.md). A non-exhaustive list:
+Keep the old command, configuration and index intact. Install this server
+separately, run `doctor`, then compare a known search, backlink, daily range
+and ambiguous reference on a copy of the notes. Only then change the MCP
+registration. To roll back, restore the original registration and restart the
+client. Do not delete the old copy until the new tools pass in your actual
+client. No private migration paths belong in this repository.
 
-`vault_stats`, `search_notes`, `get_backlinks`, `get_outlinks`, `find_by_tag`,
-`find_by_frontmatter`, `find_by_path_glob`, `neighbors`, `find_orphans`,
-`find_dead_links`, `find_external_refs`, `read_note`, `obsidian_profile`,
-`list_bookmarks`, `find_diagrams`, `read_diagram`, `find_equations`,
-`list_image_refs`, `fetch_url_metadata`, `fetch_url_text`.
-
-## Configuration
-
-See [docs/configuration.md](docs/configuration.md). Defaults are safe and
-read-only; you typically only need to set `[vault] root` if running outside
-the vault.
-
-## Architecture
-
-See [docs/architecture.md](docs/architecture.md) and
-[docs/parsers.md](docs/parsers.md).
-
-## Development
-
-```bash
-pip install -e ".[dev]"
-pytest
-ruff check .
-```
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+[Link-resolution rules](docs/link-resolution.md) ·
+[Security model](docs/security.md) ·
+[Dependency rationale](docs/dependencies.md) ·
+[Verified versions and limitations](docs/verified-facts.md) ·
+[Reusable public builder prompt](docs/public-builder-prompt.md) ·
+[Agent instructions](AGENTS.md) ·
+[Validation handoff](handoff.json) · [Contributing](CONTRIBUTING.md) ·
+[MIT license](LICENSE)
