@@ -7,6 +7,8 @@
 | [watchdog](https://pypi.org/pypi/watchdog/7.1.1/json), [platformdirs](https://pypi.org/pypi/platformdirs/4.14.9/json) | Both require Python 3.11+. This determines the package floor; it is not just a lint target. Python 3.11 also provides `tomllib`. |
 | [markdown-it-py](https://pypi.org/project/markdown-it-py/), [python-frontmatter](https://pypi.org/project/python-frontmatter/), [PyYAML](https://pypi.org/project/PyYAML/) | 4.3.0, 1.3.0 and 6.0.4 respectively. Block tokenization, frontmatter parsing and YAML loading remain local. See the [lockfile](../uv.lock) for the resolved environment. |
 | [VS Code MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | Workspace-root `.mcp.json` with `mcpServers` is the portable Copilot format. `.vscode/mcp.json` with `servers` is the legacy editor-managed format; they are not interchangeable. |
+| [VS Code MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | A portable server entry's `tools` list limits which server tools are available and does not bypass approvals. The Local harness (`.vscode/mcp.json`) is deprecated, with removal planned for February 2027. |
+| [Claude Code MCP](https://code.claude.com/docs/en/mcp) | Scopes: local (default, `~/.claude.json` per project), project (`.mcp.json`, approval required), user; local wins over project over user. Output: warning above 10,000 tokens, `MAX_MCP_OUTPUT_TOKENS` default 25,000, text results over 50,000 characters saved to a file. Instructions and upfront tool descriptions are cut at 4,096 characters. Tool search (default) loads tool names and server instructions first. `CLAUDE_PROJECT_DIR` is set for stdio servers. |
 | [SQLite FTS5](https://sqlite.org/fts5.html) | `bm25()` sorts better matches first in ascending order; `snippet()` supplies excerpts. `doctor` checks the actual SQLite binary and reports the search engine. |
 
 This is an update to an existing MIT project, not a new clean-room provenance
@@ -51,7 +53,8 @@ distribution and console command are still `obsidian-graph-mcp`. Existing
 - Pure Markdown defaults to both Markdown links and wikilinks for compatibility
   with VS Code note-taking workflows. This is not a full Obsidian renderer or
   a guarantee of matching Obsidian's tie-breaking. See the [resolution rules](tools-reference.md).
-- Search is lexical, not semantic. Without FTS5, simple search uses a
+- Search is lexical, not semantic; reworded queries can miss (see the
+  [evaluation](token-economics.md#retrieval-evaluation)). Without FTS5, simple search uses a
   case-insensitive substring scan ordered by path; hits report `engine:
   "substring"` and `score: null`. Advanced FTS syntax returns a tool error.
   Date tools query recorded dates, not file edit history.

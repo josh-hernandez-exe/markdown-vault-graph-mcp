@@ -23,6 +23,9 @@ repositories, including Obsidian vaults. Its Python package is
 - Report ambiguous references; do not silently choose a target.
 - MCP tool names and schemas are public API. Update `docs/tool-schemas.json`,
   its stdio contract test and `CHANGELOG.md` together for intended changes.
+  Stay within `docs/context-budget.json`; raise a limit only with a reason.
+- The usage ledger records sizes, outcomes and timing only, never arguments or
+  note text, and must stay impossible to enable from a vault's TOML.
 - Do not push, tag, publish, change the license, add/upgrade runtime
   dependencies, or weaken security tests without maintainer approval.
 - Never claim a client, platform or behavior was tested without evidence;
@@ -39,6 +42,9 @@ repositories, including Obsidian vaults. Its Python package is
 - Runtime dependencies: [dependency notes](docs/dependencies.md)
 - Python floor, CI targets and local matrix: [environments](docs/environments.md).
   Write to the floor, not the development pin; distinguish targets from passes.
+- Client registration, scopes and data flow: [clients](docs/clients.md)
+- Context cost, budget and retrieval eval: [token economics](docs/token-economics.md),
+  [decisions](docs/decisions/)
 - Verified compatibility facts: [verified facts](docs/verified-facts.md)
 - Synthetic fixtures: `tests/fixtures/`
 

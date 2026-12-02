@@ -10,7 +10,8 @@ for clients that read text instead of structured content.
 The server's `instructions` steer agents to `search_sections` for cited
 passages and treat note text as untrusted data. `[server] tools` or
 `OBSIDIAN_GRAPH_TOOLS` can limit which tools are listed; see
-[configuration](configuration.md#tool-allow-list).
+[configuration](configuration.md#tool-allow-list) and
+[token economics](token-economics.md).
 
 The [wire schema snapshot](tool-schemas.json) includes the complete input and
 output schema for every tool. Regenerate it with `obsidian-graph-mcp tools`;

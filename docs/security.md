@@ -61,7 +61,9 @@ trusted inputs and destinations; do not treat it as a safe URL proxy.
   and tool approval.
 - Notes returned to an AI client may be included in a model request according
   to that client's configuration. This server does not control client/provider
-  retention or processing.
+  retention or processing. Local indexing sends nothing anywhere; tool results
+  are what may leave the machine. Smaller cited results send less text, not
+  less sensitive text. See [clients](clients.md) for registration scopes.
 - The public-tree script catches common path/key patterns and can scan a
   maintainer-supplied external denylist. It is not a full secret scanner,
   history-forensics tool or publication-rights check. Human review is required.

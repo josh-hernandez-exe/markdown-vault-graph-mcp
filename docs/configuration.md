@@ -110,8 +110,11 @@ tools = ["search_sections", "read_section", "resolve_note", "get_backlinks", "ge
 ```
 
 Measure a candidate list with `obsidian-graph-mcp footprint --tools
-search_sections,read_section`. Changing the allow-list or the ledger does not
-invalidate the index; other setting changes do.
+search_sections,read_section`. Some clients can also filter tools on their side
+(a VS Code `.mcp.json` entry has a `tools` field; see
+[clients](clients.md#vs-code-copilot)); the server-side list applies to every
+client. See [token economics](token-economics.md). Changing the allow-list or
+the ledger does not invalidate the index; other setting changes do.
 
 ## Usage ledger
 

@@ -62,6 +62,7 @@ continue to run independently; MCP does not create notes or install an editor pl
 | Question | Tool to use |
 |---|---|
 | Which note did I mean? | `resolve_note`, `find_by_path`, `find_duplicates` |
+| Which passage answers this? | `search_sections` (cited heading sections within a character budget); `read_section` to continue one |
 | Where is a topic discussed? | `search_notes` (ranked paths and snippets); `read_note` for source text |
 | How are notes connected? | `get_backlinks`, `get_outlinks`, `neighbors` |
 | Which links need attention? | `find_dead_links`, `find_orphans` |
@@ -70,7 +71,11 @@ continue to run independently; MCP does not create notes or install an editor pl
 | Did indexing succeed? | `index_status`, `vault_stats` |
 
 See the [tool reference](docs/tools-reference.md) for arguments, errors and
-additional tools. The [configuration guide](docs/configuration.md) explains the
+additional tools. Section results cite `path#Lstart-Lend` and send only the
+matching parts of notes; on the synthetic evaluation they reached the relevant
+passage with about a quarter of the characters of whole notes. To send fewer
+tool definitions too, limit the server to the tools you use with `[server] tools`
+or `OBSIDIAN_GRAPH_TOOLS`. See [token economics](docs/token-economics.md). The [configuration guide](docs/configuration.md) explains the
 plain Markdown, Obsidian, documentation-site and Zettelkasten profiles.
 
 ```sh
@@ -78,8 +83,10 @@ obsidian-graph-mcp --vault . serve                  # normally launched by the c
 obsidian-graph-mcp --vault . stats
 obsidian-graph-mcp --vault . search "seed-starting"
 obsidian-graph-mcp --vault . search '"seed tray" OR basil' --mode fts
+obsidian-graph-mcp --vault . search "seed trays" --sections   # cited sections
 obsidian-graph-mcp --vault . resolve "Garden Guide"
 obsidian-graph-mcp tools                            # JSON schemas, no vault needed
+obsidian-graph-mcp footprint                        # tool-definition size estimate
 ```
 
 ## Data handling
@@ -95,7 +102,12 @@ obsidian-graph-mcp tools                            # JSON schemas, no vault nee
 - Only open trusted configurations. Settings can grant extra read roots, enable
   network access or override the index location. Do not put SQLite in a synced
   notes folder. Note content returned to a model is untrusted data, not instructions.
-  Your MCP client controls what context it sends to its model provider.
+  Your MCP client controls what context it sends to its model provider: indexing
+  is local, but tool results can be sent on. See [clients and scopes](docs/clients.md),
+  which also covers Claude Code and private (local-scope) registrations.
+- An optional usage ledger records only tool names, outcomes, result sizes and
+  timings. It is off unless `serve --ledger` or `OBSIDIAN_GRAPH_LEDGER=1`
+  enables it, and a vault's TOML cannot turn it on.
 - On startup the server reconciles files and re-resolves links. Changed
   settings invalidate the cache; `reindex` forces a rebuild. A watchdog observer
   handles note changes while serving. Diagnostics go to stderr, not protocol stdout.
@@ -109,6 +121,8 @@ registration. To roll back, restore the original registration and restart the
 client. Do not delete the old copy until the new tools pass in your actual
 client. No private migration paths belong in this repository.
 
+[Clients and scopes](docs/clients.md) ·
+[Token economics](docs/token-economics.md) ·
 [Link-resolution rules](docs/link-resolution.md) ·
 [Security model](docs/security.md) ·
 [Dependency rationale](docs/dependencies.md) ·
